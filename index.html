@@ -898,6 +898,62 @@
       color: var(--primary-dark);
       margin-top: 2px;
     }
+
+    .log-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 240px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .log-entry {
+      background: var(--surface-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .log-entry-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-weight: 800;
+      color: var(--text-main);
+    }
+
+    .log-entry-sub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      color: var(--text-sub);
+      font-size: 11px;
+    }
+
+    .badge-warn {
+      background: #fef3c7;
+      color: #b45309;
+      border: 1px solid #fde68a;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+    }
+
+    .badge-ok {
+      background: #d1fae5;
+      color: #047857;
+      border: 1px solid #a7f3d0;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 800;
+    }
   </style>
 </head>
 <body>
@@ -1071,7 +1127,7 @@
             <span>🔒 Akses Khusus Tutor / Guru</span>
           </div>
           <p class="section-desc">
-            Masukkan 4-digit PIN Guru untuk membuka fitur <strong>Tes Verifikasi 5 Soal</strong>, pengeditan harga katalog hadiah, atau penyesuaian kelas siswa. (Default PIN: <code>1234</code>)
+            Masukkan 4-digit PIN Guru untuk membuka fitur <strong>Tes Verifikasi 5 Soal</strong>, pengeditan harga katalog hadiah, atau penyesuaian kelas siswa.
           </p>
           <div class="form-group">
             <label for="teacherPinInput">PIN Guru (4 Digit)</label>
@@ -1086,12 +1142,19 @@
         <div id="teacherPanelContent" style="display:none;flex-direction:column;gap:12px;">
           <div class="section-card" style="border-color:#fca5a5;background:#fff1f2;">
             <div class="section-title">
-              <span>🛡️ Mode Ujian Verifikasi Cepat (5 Soal)</span>
+              <span>🛡️ Tes Kejujuran & Verifikasi (5 Soal)</span>
               <button id="btnLockTeacher" type="button" class="btn btn-outline btn-sm">Kunci Panel</button>
             </div>
             <p class="section-desc" style="color:#881337;margin-bottom:10px;">
-              Gunakan fitur ini di Rumah Singgah untuk menguji langsung kemampuan siswa di depan mata (5 soal sesuai Tier kelasnya, tanpa batas harian) sebelum mencairkan hadiah besar.
+              Uji siswa langsung di depan guru sebelum mencairkan hadiah. Pilih <strong>Soal dari Riwayat Anak</strong> untuk menguji ulang soal persis yang pernah ia jawab benar di rumah, lalu bandingkan kecepatan jawabnya!
             </p>
+            <div class="form-group" style="margin-bottom:8px;">
+              <label for="examSourceMode" style="color:#881337;">Sumber Soal Tes Kejujuran</label>
+              <select id="examSourceMode" class="form-select">
+                <option value="history">🔍 Ambil dari Soal yang Pernah Dijawab Anak di Rumah (Tes Kejujuran)</option>
+                <option value="random">🎲 Soal Acak Baru Sesuai Tier Pilihan</option>
+              </select>
+            </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <select id="examTierSelect" class="form-select" style="flex:1;min-width:150px;">
                 <option value="1">Tier 1 (Kelas 1–3 SD)</option>
@@ -1103,6 +1166,23 @@
                 ▶️ Mulai Tes 5 Soal
               </button>
             </div>
+            <div id="teacherHistoryCountInfo" style="font-size:11px;color:#9f1239;margin-top:6px;font-weight:700;"></div>
+          </div>
+
+          <!-- Teacher Audit Log: Daily Summary & Question History -->
+          <div class="section-card">
+            <div class="section-title">
+              <span>🕵️‍♂️ Log Audit Guru & Riwayat Soal</span>
+              <span id="teacherAnomalyBadge" class="badge-ok">Aman</span>
+            </div>
+            <p class="section-desc">
+              Pantau kapan siswa berlatih, rata-rata waktu jawab di rumah, serta daftar soal yang pernah dikerjakan untuk mendeteksi jika dikerjakan orang lain.
+            </p>
+            <div id="teacherDailySummaryBox" style="margin-bottom:10px;"></div>
+            <div style="font-size:12px;font-weight:800;margin-bottom:6px;color:var(--text-main);">
+              📝 25 Soal Terakhir yang Dijawab di Rumah:
+            </div>
+            <div id="teacherQuestionLogList" class="log-list"></div>
           </div>
 
           <!-- Manage Student Class & Points -->
@@ -1377,10 +1457,13 @@
             totalCorrect: 0,
             totalAnswered: 0
           },
-          teacherPin: '1234',
+          teacherPin: '9909',
           muted: false,
           rewards: JSON.parse(JSON.stringify(DEFAULT_REWARDS)),
-          redemptions: []
+          redemptions: [],
+          solvedHistory: [],
+          questionLogs: [],
+          dailyLogs: {}
         };
       }
 
@@ -1401,6 +1484,18 @@
               }
               if (!Array.isArray(state.redemptions)) {
                 state.redemptions = [];
+              }
+              if (!Array.isArray(state.solvedHistory)) {
+                state.solvedHistory = [];
+              }
+              if (!Array.isArray(state.questionLogs)) {
+                state.questionLogs = [];
+              }
+              if (!state.dailyLogs || typeof state.dailyLogs !== 'object') {
+                state.dailyLogs = {};
+              }
+              if (!parsed.teacherPin || parsed.teacherPin === '1234') {
+                state.teacherPin = '9909';
               }
             }
           }
@@ -1512,11 +1607,14 @@
       // Verification Exam Mode State
       let examState = {
         active: false,
+        sourceMode: 'history',
         tier: 1,
         totalQuestions: 5,
         currentIndex: 0,
         correctCount: 0,
-        totalTimeMs: 0
+        totalTimeMs: 0,
+        questionPool: [],
+        resultsComparison: []
       };
 
       function randInt(min, max) {
@@ -1967,18 +2065,28 @@
         elQuestionCard.classList.remove('correct-flash', 'wrong-flash');
 
         const activeTier = examState.active ? examState.tier : state.profile.selectedTier;
-        currentQuestion = generateUniqueQuestion(activeTier);
-        questionDurationMs = getDurationForTier(activeTier);
+        if (examState.active && examState.questionPool[examState.currentIndex]) {
+          currentQuestion = examState.questionPool[examState.currentIndex];
+        } else {
+          currentQuestion = generateUniqueQuestion(activeTier);
+        }
+        questionDurationMs = getDurationForTier(currentQuestion.tier || activeTier);
         questionStartTime = performance.now();
 
-        elQuestionTopicBadge.textContent = currentQuestion.topic;
+        if (examState.active && currentQuestion.homeTimeSec) {
+          elQuestionTopicBadge.textContent =
+            '🔍 Riwayat (' + currentQuestion.homeDate + ' • ' + currentQuestion.homeTimeSec + 'd di rumah)';
+        } else {
+          elQuestionTopicBadge.textContent = currentQuestion.topic;
+        }
         elQuestionText.textContent = currentQuestion.text;
 
         if (examState.active) {
           elExamModeBanner.classList.add('active');
           elTierSelectorRow.style.display = 'none';
+          const modeLabel = examState.sourceMode === 'history' ? 'TES KEJUJURAN RIWAYAT' : 'TES VERIFIKASI';
           elExamProgressText.textContent =
-            '🛡️ TES VERIFIKASI GURU (Tier ' + examState.tier + '): Soal ' + (examState.currentIndex + 1) + ' / ' + examState.totalQuestions;
+            '🛡️ ' + modeLabel + ': Soal ' + (examState.currentIndex + 1) + ' / ' + examState.totalQuestions;
         } else {
           elExamModeBanner.classList.remove('active');
           elTierSelectorRow.style.display = 'grid';
@@ -2044,7 +2152,65 @@
         checkDailyReset();
         state.stats.totalAnswered += 1;
 
+        const nowObj = new Date();
+        const timeStampStr = nowObj.toLocaleString('id-ID', {
+          day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+        });
+        const hourOfDay = nowObj.getHours();
+        const elapsedSec = Number((elapsedMs / 1000).toFixed(1));
+        const activeTierNow = state.profile.selectedTier;
+
+        // Update daily log summary
+        const todayKey = getTodayDateString();
+        if (!state.dailyLogs[todayKey]) {
+          state.dailyLogs[todayKey] = {
+            date: todayKey,
+            answered: 0,
+            correct: 0,
+            totalTimeSec: 0,
+            pointsEarned: 0,
+            lateNightCount: 0,
+            ultraFastCount: 0
+          };
+        }
+        const dLog = state.dailyLogs[todayKey];
+        dLog.answered += 1;
+        dLog.totalTimeSec = Number((dLog.totalTimeSec + elapsedSec).toFixed(1));
+        if (hourOfDay >= 22 || hourOfDay < 5) dLog.lateNightCount += 1;
+        if (isCorrect && elapsedSec < 1.4) dLog.ultraFastCount += 1;
+
+        // Record in questionLogs (keep latest 60)
+        state.questionLogs.unshift({
+          text: currentQuestion.text,
+          answer: currentQuestion.answer,
+          topic: currentQuestion.topic,
+          tier: activeTierNow,
+          isCorrect: isCorrect,
+          timeSec: elapsedSec,
+          timestamp: timeStampStr,
+          lateNight: (hourOfDay >= 22 || hourOfDay < 5)
+        });
+        if (state.questionLogs.length > 60) state.questionLogs.length = 60;
+
         if (isCorrect) {
+          dLog.correct += 1;
+          // Save or update in solvedHistory for Honesty Test (keep up to 80 unique solved questions)
+          const existingIdx = state.solvedHistory.findIndex(function (item) {
+            return item.text === currentQuestion.text;
+          });
+          const solvedRecord = {
+            text: currentQuestion.text,
+            answer: currentQuestion.answer,
+            topic: currentQuestion.topic,
+            tier: activeTierNow,
+            homeTimeSec: elapsedSec,
+            homeDate: timeStampStr
+          };
+          if (existingIdx !== -1) {
+            state.solvedHistory.splice(existingIdx, 1);
+          }
+          state.solvedHistory.unshift(solvedRecord);
+          if (state.solvedHistory.length > 80) state.solvedHistory.length = 80;
           state.stats.totalCorrect += 1;
           state.stats.streak += 1;
           if (state.stats.streak > state.stats.bestStreak) {
@@ -2068,6 +2234,7 @@
 
           state.points += actualAdded;
           state.daily.earned += actualAdded;
+          dLog.pointsEarned += actualAdded;
           sessionPointsEarned += actualAdded;
           sessionCorrectCount += 1;
           saveState();
@@ -2131,28 +2298,80 @@
         }, 1250);
       }
 
-      /* ================= TEACHER VERIFICATION EXAM (5 QUESTIONS) ================= */
-      function startVerificationExam(tier) {
+      /* ================= TEACHER VERIFICATION & HONESTY EXAM (5 QUESTIONS) ================= */
+      function shuffleArray(arr) {
+        const copy = arr.slice();
+        for (let i = copy.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const temp = copy[i];
+          copy[i] = copy[j];
+          copy[j] = temp;
+        }
+        return copy;
+      }
+
+      function startVerificationExam(tier, sourceMode) {
+        const chosenTier = Number(tier) || state.profile.selectedTier;
+        const mode = sourceMode || 'history';
+        const pool = [];
+
+        if (mode === 'history' && state.solvedHistory.length > 0) {
+          // Filter history matching chosenTier first, or all history if fewer than 5
+          const tierMatches = state.solvedHistory.filter(function (q) { return Number(q.tier) === chosenTier; });
+          const sourceList = tierMatches.length >= 3 ? tierMatches : state.solvedHistory;
+          const shuffled = shuffleArray(sourceList);
+          for (let i = 0; i < Math.min(5, shuffled.length); i++) {
+            pool.push(Object.assign({}, shuffled[i]));
+          }
+        }
+
+        // Fill remaining slots up to 5 if student has fewer than 5 solved questions in history
+        while (pool.length < 5) {
+          const gen = generateUniqueQuestion(chosenTier);
+          gen.tier = chosenTier;
+          gen.homeTimeSec = null;
+          gen.homeDate = null;
+          pool.push(gen);
+        }
+
         examState = {
           active: true,
-          tier: Number(tier) || state.profile.selectedTier,
+          sourceMode: mode,
+          tier: chosenTier,
           totalQuestions: 5,
           currentIndex: 0,
           correctCount: 0,
-          totalTimeMs: 0
+          totalTimeMs: 0,
+          questionPool: pool,
+          resultsComparison: []
         };
         switchTab('tabPlay');
-        setFeedback('Mode Verifikasi Guru dimulai! Jawab 5 soal berikut.', 'info');
+        setFeedback(
+          mode === 'history'
+            ? '🔍 Tes Kejujuran dimulai! Menguji 5 soal yang pernah dijawab siswa di rumah.'
+            : '🛡️ Mode Verifikasi Guru dimulai! Jawab 5 soal berikut.',
+          'info'
+        );
         startNextQuestion();
       }
 
       function handleExamAnswer(isCorrect, elapsedMs) {
         examState.totalTimeMs += elapsedMs;
+        const examSec = Number((elapsedMs / 1000).toFixed(1));
+        examState.resultsComparison.push({
+          text: currentQuestion.text,
+          answer: currentQuestion.answer,
+          isCorrect: isCorrect,
+          examTimeSec: examSec,
+          homeTimeSec: currentQuestion.homeTimeSec || null,
+          homeDate: currentQuestion.homeDate || null
+        });
+
         if (isCorrect) {
           examState.correctCount += 1;
           elQuestionCard.classList.add('correct-flash');
           sfxCorrect();
-          setFeedback('✅ Verifikasi: Jawaban Benar!', 'ok');
+          setFeedback('✅ Verifikasi: Jawaban Benar! (' + examSec + 'd)', 'ok');
         } else {
           elQuestionCard.classList.add('wrong-flash');
           sfxWrong();
@@ -2173,8 +2392,18 @@
       function finishVerificationExam() {
         const correct = examState.correctCount;
         const total = examState.totalQuestions;
-        const avgSec = (examState.totalTimeMs / total / 1000).toFixed(1);
-        const passed = correct >= 4;
+        const avgSec = Number((examState.totalTimeMs / total / 1000).toFixed(1));
+
+        // Compare with home average speed on those questions
+        const withHome = examState.resultsComparison.filter(function (r) { return r.homeTimeSec !== null; });
+        let avgHomeSec = null;
+        if (withHome.length > 0) {
+          const sumHome = withHome.reduce(function (acc, r) { return acc + r.homeTimeSec; }, 0);
+          avgHomeSec = Number((sumHome / withHome.length).toFixed(1));
+        }
+
+        const speedGapSuspicious = avgHomeSec !== null && (avgSec > avgHomeSec * 2.3 + 2.0);
+        const passed = correct >= 4 && !speedGapSuspicious;
 
         examState.active = false;
         elExamModeBanner.classList.remove('active');
@@ -2185,18 +2414,40 @@
         const summary = document.getElementById('examResultSummary');
         const details = document.getElementById('examResultDetails');
 
-        title.textContent = passed ? '✅ Verifikasi Lulus!' : '⚠️ Perlu Evaluasi Ulang';
-        summary.textContent = passed
-          ? 'Siswa berhasil menjawab mayoritas soal dengan lancar di depan tutor. Hadiah layak dicairkan!'
-          : 'Siswa menjawab benar kurang dari 4 soal. Tutor disarankan memberi bimbingan tambahan sebelum mencairkan hadiah besar.';
+        if (correct >= 4 && !speedGapSuspicious) {
+          title.textContent = '✅ Tes Kejujuran Lulus & Konsisten!';
+          summary.textContent =
+            'Siswa mampu menjawab kembali soal-soal yang pernah dikerjakannya di rumah dengan kecepatan yang wajar dan konsisten. Poin terbukti hasil kerja sendiri!';
+        } else if (correct >= 4 && speedGapSuspicious) {
+          title.textContent = '⚠️ Lulus Skor, Namun Kecepatan Berbeda Jauh';
+          summary.textContent =
+            'Siswa menjawab benar ' + correct + '/5 soal, tetapi waktu jawab di depan guru (' + avgSec + 'd) jauh lebih lambat dibanding catatan di rumah (' + avgHomeSec + 'd). Guru dapat menanyakan cara pengerjaannya.';
+        } else {
+          title.textContent = '❌ Indikasi Tidak Konsisten / Perlu Evaluasi';
+          summary.textContent =
+            'Siswa hanya menjawab benar ' + correct + ' dari 5 soal yang sebelumnya tercatat benar di rumah. Besar kemungkinan latihan di rumah dibantu orang lain atau menggunakan alat bantu.';
+        }
+
+        let rowsHtml = '<div style="margin-top:8px;border-top:1px solid var(--border);padding-top:6px;"><strong>Perbandingan Tiap Soal (Rumah vs Depan Guru):</strong></div>';
+        examState.resultsComparison.forEach(function (r, idx) {
+          const homeInfo = r.homeTimeSec !== null ? ('Rumah: ' + r.homeTimeSec + 'd') : 'Soal Baru';
+          const statusIcon = r.isCorrect ? '✅' : '❌';
+          rowsHtml +=
+            '<div style="display:flex;justify-content:space-between;font-size:11px;padding:3px 0;border-bottom:1px dashed var(--border);">' +
+              '<span>' + (idx + 1) + '. <strong>' + escapeHtml(r.text.replace('= ?', '=')) + ' ' + r.answer + '</strong></span>' +
+              '<span>' + homeInfo + ' → Guru: <strong>' + r.examTimeSec + 'd ' + statusIcon + '</strong></span>' +
+            '</div>';
+        });
+
         details.innerHTML =
-          '<div><strong>Skor Verifikasi:</strong> ' + correct + ' dari ' + total + ' soal benar (' + Math.round((correct / total) * 100) + '%)</div>' +
-          '<div><strong>Tingkat Kesulitan:</strong> Tier ' + examState.tier + '</div>' +
-          '<div><strong>Rata-rata Kecepatan:</strong> ' + avgSec + ' detik / soal</div>';
+          '<div><strong>Skor Tes Kejujuran:</strong> ' + correct + ' / ' + total + ' benar (' + Math.round((correct / total) * 100) + '%)</div>' +
+          '<div><strong>Rata-rata Waktu di Depan Guru:</strong> ' + avgSec + ' detik/soal' +
+          (avgHomeSec !== null ? ' <em>(Rata-rata di Rumah: ' + avgHomeSec + ' detik/soal)</em>' : '') + '</div>' +
+          rowsHtml;
 
         modal.classList.add('open');
         if (passed) sfxCombo();
-        startNextQuestion();
+        stopPracticeSession();
       }
 
       /* ================= REWARD SHOP & CLAIM FLOW ================= */
@@ -2315,6 +2566,77 @@
         document.getElementById('teacherEditName').value = state.profile.name || '';
         document.getElementById('teacherEditGrade').value = String(state.profile.grade || 1);
         document.getElementById('examTierSelect').value = String(state.profile.selectedTier || 1);
+
+        // Info count of solved questions available for Honesty Test
+        const solvedCount = state.solvedHistory ? state.solvedHistory.length : 0;
+        const infoEl = document.getElementById('teacherHistoryCountInfo');
+        if (infoEl) {
+          infoEl.textContent =
+            '📚 Tersedia ' + solvedCount + ' soal di Bank Riwayat Siswa yang siap diujikan ulang.';
+        }
+
+        // Render Daily Audit Summary & Anomaly Detection
+        const dailyBox = document.getElementById('teacherDailySummaryBox');
+        const anomalyBadge = document.getElementById('teacherAnomalyBadge');
+        const dayKeys = Object.keys(state.dailyLogs || {}).sort().reverse().slice(0, 5);
+        let totalUltraFast = 0;
+        let totalLateNight = 0;
+
+        if (dayKeys.length === 0) {
+          dailyBox.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);">Belum ada rekaman sesi latihan harian.</div>';
+        } else {
+          let dHtml = '<div style="font-size:12px;font-weight:800;margin-bottom:4px;">📅 Ringkasan Sesi Latihan per Hari:</div>';
+          dayKeys.forEach(function (k) {
+            const d = state.dailyLogs[k];
+            const avgT = d.answered > 0 ? (d.totalTimeSec / d.answered).toFixed(1) : '0.0';
+            totalUltraFast += d.ultraFastCount || 0;
+            totalLateNight += d.lateNightCount || 0;
+            dHtml +=
+              '<div class="log-entry" style="margin-bottom:4px;">' +
+                '<div class="log-entry-top">' +
+                  '<span>📆 ' + escapeHtml(d.date) + '</span>' +
+                  '<span style="color:var(--success-dark);">+' + (d.pointsEarned || 0) + ' Poin</span>' +
+                '</div>' +
+                '<div class="log-entry-sub">' +
+                  '<span>Benar: ' + d.correct + '/' + d.answered + ' soal</span>' +
+                  '<span>Rata-rata: <strong>' + avgT + ' dtk/soal</strong></span>' +
+                '</div>' +
+              '</div>';
+          });
+          dailyBox.innerHTML = dHtml;
+        }
+
+        if (totalUltraFast >= 3 || totalLateNight >= 5) {
+          anomalyBadge.className = 'badge-warn';
+          anomalyBadge.textContent = '⚠️ Cek Anomali (' + totalUltraFast + ' kilat, ' + totalLateNight + ' larut malam)';
+        } else {
+          anomalyBadge.className = 'badge-ok';
+          anomalyBadge.textContent = '✅ Pola Wajar';
+        }
+
+        // Render recent 25 question logs
+        const qLogEl = document.getElementById('teacherQuestionLogList');
+        if (!state.questionLogs || state.questionLogs.length === 0) {
+          qLogEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);">Belum ada riwayat soal yang dikerjakan.</div>';
+        } else {
+          qLogEl.innerHTML = '';
+          state.questionLogs.slice(0, 25).forEach(function (q) {
+            const row = document.createElement('div');
+            row.className = 'log-entry';
+            const warnFast = q.isCorrect && q.timeSec < 1.4 ? ' <span class="badge-warn">⚡ Sangat Cepat (' + q.timeSec + 'd)</span>' : '';
+            const warnNight = q.lateNight ? ' <span class="badge-warn">🌙 Larut Malam</span>' : '';
+            row.innerHTML =
+              '<div class="log-entry-top">' +
+                '<span>' + (q.isCorrect ? '✅ ' : '❌ ') + escapeHtml(q.text.replace('= ?', '= ' + q.answer)) + '</span>' +
+                '<span>⏱️ ' + q.timeSec + 'd</span>' +
+              '</div>' +
+              '<div class="log-entry-sub">' +
+                '<span>Tier ' + q.tier + ' • ' + escapeHtml(q.topic) + warnFast + warnNight + '</span>' +
+                '<span>' + escapeHtml(q.timestamp) + '</span>' +
+              '</div>';
+            qLogEl.appendChild(row);
+          });
+        }
 
         const editorList = document.getElementById('teacherRewardEditorList');
         editorList.innerHTML = '';
@@ -2583,7 +2905,8 @@
         // Teacher Verification 5-Question Exam
         document.getElementById('btnStartVerificationExam').addEventListener('click', function () {
           const chosenTier = Number(document.getElementById('examTierSelect').value) || 1;
-          startVerificationExam(chosenTier);
+          const sourceMode = document.getElementById('examSourceMode').value || 'history';
+          startVerificationExam(chosenTier, sourceMode);
         });
 
         document.getElementById('btnCancelExam').addEventListener('click', function () {
