@@ -957,7 +957,7 @@
   </style>
 </head>
 <body>
-  <div class="app-shell">
+  <div class="app-shell" data-play-state="idle" data-play-mode="practice" data-tab="tabPlay" data-teacher="locked" data-modal="none">
     <!-- Toast Notification -->
     <div id="toastMsg" class="toast-msg" role="status" aria-live="polite"></div>
 
@@ -1339,7 +1339,7 @@
     <!-- MODAL 1: ONBOARDING / REGISTRATION -->
     <div id="onboardingModal" class="modal-backdrop">
       <div class="modal-card">
-        <h3>👋 Selamat Datang di Mawari Math Sprint!</h3>
+        <h3 id="onboardingTitle">👋 Selamat Datang di Mawari Math Sprint!</h3>
         <p>
           Masukkan nama panggilan dan pilih kelasmu di <strong>Rumah Singgah Mawari</strong>. Tingkat kesulitan akan menyesuaikan kelasmu (kamu boleh mencoba Tier lebih tinggi, tapi tidak bisa turun ke bawah kelasmu).
         </p>
@@ -1366,6 +1366,9 @@
         </div>
         <button id="btnSaveOnboarding" type="button" class="btn btn-primary" style="width:100%;">
           Mulai Latihan Berhitung 🚀
+        </button>
+        <button id="btnCancelOnboarding" type="button" class="btn btn-outline" style="width:100%;display:none;">
+          Batal
         </button>
       </div>
     </div>
@@ -1471,34 +1474,33 @@
 
       let state = createDefaultState();
 
+      /**
+       * Satu-satunya tempat yang mengubah data mentah (localStorage / JSON impor)
+       * menjadi bentuk state yang valid. Tambahkan migrasi skema di sini.
+       */
+      function normalizeState(parsed) {
+        const s = Object.assign(createDefaultState(), parsed);
+        s.profile = Object.assign(createDefaultState().profile, parsed.profile || {});
+        s.daily = Object.assign(createDefaultState().daily, parsed.daily || {});
+        s.stats = Object.assign(createDefaultState().stats, parsed.stats || {});
+        if (!Array.isArray(s.rewards) || s.rewards.length === 0) {
+          s.rewards = JSON.parse(JSON.stringify(DEFAULT_REWARDS));
+        }
+        if (!Array.isArray(s.redemptions)) s.redemptions = [];
+        if (!Array.isArray(s.solvedHistory)) s.solvedHistory = [];
+        if (!Array.isArray(s.questionLogs)) s.questionLogs = [];
+        if (!s.dailyLogs || typeof s.dailyLogs !== 'object') s.dailyLogs = {};
+        if (!parsed.teacherPin || parsed.teacherPin === '1234') s.teacherPin = '9909';
+        return s;
+      }
+
       function loadState() {
         try {
           const raw = localStorage.getItem(STORAGE_KEY);
           if (raw) {
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object') {
-              state = Object.assign(createDefaultState(), parsed);
-              state.profile = Object.assign(createDefaultState().profile, parsed.profile || {});
-              state.daily = Object.assign(createDefaultState().daily, parsed.daily || {});
-              state.stats = Object.assign(createDefaultState().stats, parsed.stats || {});
-              if (!Array.isArray(state.rewards) || state.rewards.length === 0) {
-                state.rewards = JSON.parse(JSON.stringify(DEFAULT_REWARDS));
-              }
-              if (!Array.isArray(state.redemptions)) {
-                state.redemptions = [];
-              }
-              if (!Array.isArray(state.solvedHistory)) {
-                state.solvedHistory = [];
-              }
-              if (!Array.isArray(state.questionLogs)) {
-                state.questionLogs = [];
-              }
-              if (!state.dailyLogs || typeof state.dailyLogs !== 'object') {
-                state.dailyLogs = {};
-              }
-              if (!parsed.teacherPin || parsed.teacherPin === '1234') {
-                state.teacherPin = '9909';
-              }
+              state = normalizeState(parsed);
             }
           }
         } catch (err) {
@@ -1603,12 +1605,8 @@
       let timerInterval = null;
       let questionStartTime = 0;
       let questionDurationMs = 10000;
-      let pausedRemainingMs = 0;
-      let isPaused = false;
-      let isSessionStopped = false;
       let sessionPointsEarned = 0;
       let sessionCorrectCount = 0;
-      let isTransitioning = false;
 
       // Verification Exam Mode State
       let examState = {
@@ -1978,6 +1976,113 @@
       const elBtnGoShopFromOverlay = document.getElementById('btnGoShopFromOverlay');
       const elBtnResumePractice = document.getElementById('btnResumePractice');
 
+      /* ================= PLAY SESSION STATE MACHINE =================
+       * Satu-satunya sumber kebenaran untuk alur Latihan & Tes Guru.
+       * Diagram & aturan: lihat AGENTS.md. JANGAN mengubah `playState`
+       * secara langsung — selalu lewat sendPlay(EVENT).
+       *
+       *   idle ──START──▶ answering ──GRADE──▶ feedback ──ADVANCE──▶ answering
+       *                      │  ▲                 │
+       *                PAUSE │  │ RESUME          └──SUSPEND──▶ idle
+       *                      ▼  │
+       *                    paused ──STOP──▶ stopped ──RESUME──▶ answering
+       *
+       * Aksi masuk/keluar (enter/exit) mengurus timer, overlay & numpad,
+       * sehingga callback yang sudah basi tidak pernah bisa "menghidupkan"
+       * kembali sesi yang sudah dijeda/dihentikan.
+       */
+      const PLAY = Object.freeze({
+        IDLE: 'idle',           // belum ada soal aktif (onboarding / tab lain / layar mati)
+        ANSWERING: 'answering', // soal tampil, timer berjalan, input diterima
+        FEEDBACK: 'feedback',   // jawaban dinilai, flash tampil, soal berikut terjadwal
+        PAUSED: 'paused',       // overlay Jeda; soal disembunyikan, timer berhenti
+        STOPPED: 'stopped'      // overlay Latihan Dihentikan + ringkasan sesi
+      });
+
+      const PLAY_TRANSITIONS = Object.freeze({
+        idle:      { START: 'answering', RESTART: 'answering', EXAM_START: 'answering', STOP: 'stopped' },
+        answering: { GRADE: 'feedback', PAUSE: 'paused', STOP: 'stopped', SUSPEND: 'idle', RESTART: 'answering', EXAM_START: 'answering', EXAM_CANCEL: 'answering' },
+        feedback:  { ADVANCE: 'answering', STOP: 'stopped', SUSPEND: 'idle', RESTART: 'answering', EXAM_START: 'answering', EXAM_CANCEL: 'answering' },
+        paused:    { RESUME: 'answering', STOP: 'stopped', EXAM_START: 'answering', EXAM_CANCEL: 'answering' },
+        stopped:   { RESUME: 'answering', EXAM_START: 'answering' }
+      });
+
+      const DEBUG = /[?&]debug\b/.test(window.location.search);
+      function debugLog() {
+        if (DEBUG && window.console) console.debug.apply(console, ['[MathSprint]'].concat(Array.from(arguments)));
+      }
+
+      let playState = PLAY.IDLE;
+      let pendingAdvanceTimeout = null;
+
+      function sendPlay(event, payload) {
+        const next = (PLAY_TRANSITIONS[playState] || {})[event];
+        if (!next) {
+          debugLog('ignored', event, 'in', playState);
+          return false;
+        }
+        const prev = playState;
+        exitPlayState(prev);
+        playState = next;
+        debugLog(prev, '--' + event + '-->', next);
+        enterPlayState(next, prev, payload || {});
+        renderStateAttrs();
+        return true;
+      }
+
+      function exitPlayState(s) {
+        if (s === PLAY.ANSWERING) stopQuestionTimer();
+        if (s === PLAY.FEEDBACK && pendingAdvanceTimeout) {
+          clearTimeout(pendingAdvanceTimeout);
+          pendingAdvanceTimeout = null;
+        }
+        if (s === PLAY.PAUSED || s === PLAY.STOPPED) {
+          elPlayStateOverlay.classList.remove('active');
+          setNumpadDisabled(false);
+        }
+      }
+
+      function enterPlayState(s, prev, payload) {
+        if (s === PLAY.ANSWERING) presentQuestion();
+        else if (s === PLAY.FEEDBACK) {
+          pendingAdvanceTimeout = setTimeout(function () {
+            pendingAdvanceTimeout = null;
+            advanceAfterFeedback();
+          }, payload.delayMs || 900);
+        } else if (s === PLAY.PAUSED) showPausedOverlay();
+        else if (s === PLAY.STOPPED) {
+          endExamMode();
+          showStoppedOverlay();
+        }
+      }
+
+      /** Soal hanya boleh tampil (dan timer berjalan) bila siswa benar-benar bisa melihatnya. */
+      function canPresentQuestion() {
+        return activeTab === 'tabPlay' && !document.hidden && !!state.profile.name && activeModal !== 'onboarding';
+      }
+
+      function examComplete() {
+        return examState.active && examState.currentIndex >= examState.totalQuestions;
+      }
+
+      function advanceAfterFeedback() {
+        if (examComplete()) {
+          finishVerificationExam();
+          return;
+        }
+        sendPlay(canPresentQuestion() ? 'ADVANCE' : 'SUSPEND');
+      }
+
+      /** Dari idle: tampilkan soal bila memungkinkan (kembali ke tab Latihan, layar menyala, dsb). */
+      function resumeQuestionFlow() {
+        if (playState !== PLAY.IDLE || !canPresentQuestion()) return;
+        if (examComplete()) {
+          finishVerificationExam();
+          return;
+        }
+        sendPlay('START');
+      }
+
       function stopQuestionTimer() {
         if (timerInterval) {
           clearInterval(timerInterval);
@@ -1992,29 +2097,65 @@
         });
       }
 
-      function pausePractice() {
-        if (isSessionStopped || isPaused || isTransitioning || !currentQuestion) return;
+      function endExamMode() {
+        if (!examState.active) return;
+        examState.active = false;
+        renderExamChrome();
+      }
+
+      function renderExamChrome() {
+        if (examState.active) {
+          elExamModeBanner.classList.add('active');
+          elTierSelectorRow.style.display = 'none';
+          const modeLabel = examState.sourceMode === 'history' ? 'TES KEJUJURAN RIWAYAT' : 'TES VERIFIKASI';
+          elExamProgressText.textContent =
+            '🛡️ ' + modeLabel + ': Soal ' + Math.min(examState.currentIndex + 1, examState.totalQuestions) + ' / ' + examState.totalQuestions;
+        } else {
+          elExamModeBanner.classList.remove('active');
+          elTierSelectorRow.style.display = 'grid';
+        }
+      }
+
+      /* ---- Perintah dari UI (memeriksa aturan bisnis, lalu mengirim event) ---- */
+
+      function requestPause() {
+        if (playState !== PLAY.ANSWERING) return;
         checkDailyReset();
         if (!examState.active && state.daily.pausesUsed >= MAX_DAILY_PAUSES) {
           sfxWrong();
           showToast('Jatah Jeda hari ini (' + MAX_DAILY_PAUSES + '×) sudah habis! Tekan Stop jika ingin selesai.');
           return;
         }
-
         if (!examState.active) {
           state.daily.pausesUsed += 1;
           saveState();
           updateHeaderAndStatsUI();
         }
+        sendPlay('PAUSE');
+      }
 
-        stopQuestionTimer();
-        isPaused = true;
+      function requestResume() {
+        if (playState === PLAY.STOPPED) {
+          sessionPointsEarned = 0;
+          sessionCorrectCount = 0;
+          if (sendPlay('RESUME')) setFeedback('Sesi latihan dilanjutkan! Semangat berhitung 🚀', 'info');
+        } else if (playState === PLAY.PAUSED) {
+          if (sendPlay('RESUME')) {
+            setFeedback(examState.active ? 'Tes Verifikasi dilanjutkan.' : 'Soal baru dimuat! Combo tetap aman 🔥', 'info');
+          }
+        }
+      }
+
+      function requestStop() {
+        sendPlay('STOP');
+      }
+
+      function showPausedOverlay() {
         setNumpadDisabled(true);
-
         const leftPauses = Math.max(0, MAX_DAILY_PAUSES - state.daily.pausesUsed);
         elOverlayStateTitle.textContent = '⏸️ Berhenti Sejenak (Jeda)';
         elOverlayStateDesc.textContent = examState.active
-          ? 'Tes Verifikasi dijeda sementara. Saat lanjut, soal baru akan dimuat.'
+          ? 'Tes Verifikasi dijeda sementara. Saat lanjut, soal yang sama dimuat ulang dengan waktu penuh.'
           : 'Jatah jeda tersisa hari ini: ' + leftPauses + '×. Saat menekan Lanjut, soal baru akan dimuat agar latihan tetap adil tanpa memutus combo!';
         elOverlaySessionStats.textContent =
           'Sesi Ini: +' + sessionPointsEarned + ' Poin • ' + sessionCorrectCount + ' Soal Benar';
@@ -2025,38 +2166,8 @@
         setFeedback('Latihan sedang dijeda sejenak.', 'info');
       }
 
-      function resumePractice() {
-        if (isSessionStopped) {
-          isSessionStopped = false;
-          isPaused = false;
-          sessionPointsEarned = 0;
-          sessionCorrectCount = 0;
-          elPlayStateOverlay.classList.remove('active');
-          setNumpadDisabled(false);
-          setFeedback('Sesi latihan dilanjutkan! Semangat berhitung 🚀', 'info');
-          startNextQuestion();
-          return;
-        }
-        if (!isPaused) return;
-        isPaused = false;
-        elPlayStateOverlay.classList.remove('active');
-        setNumpadDisabled(false);
-        setFeedback('Soal baru dimuat! Combo tetap aman 🔥', 'info');
-        startNextQuestion();
-      }
-
-      function stopPracticeSession() {
-        stopQuestionTimer();
-        isPaused = false;
-        isSessionStopped = true;
-        isTransitioning = false;
-        if (examState.active) {
-          examState.active = false;
-          elExamModeBanner.classList.remove('active');
-          elTierSelectorRow.style.display = 'grid';
-        }
+      function showStoppedOverlay() {
         setNumpadDisabled(true);
-
         elOverlayStateTitle.textContent = '⏹️ Latihan Dihentikan';
         elOverlayStateDesc.textContent =
           'Kamu telah mengakhiri sesi latihan ini. Semua poin yang sudah kamu dapat tersimpan aman di perangkat!';
@@ -2069,13 +2180,9 @@
         setFeedback('Latihan selesai. Tekan Lanjut Latihan kapan saja kamu siap!', 'info');
       }
 
-      function startNextQuestion() {
+      /** Aksi masuk state `answering`: muat soal & jalankan timer. Hanya dipanggil oleh mesin. */
+      function presentQuestion() {
         stopQuestionTimer();
-        isPaused = false;
-        isSessionStopped = false;
-        if (elPlayStateOverlay) elPlayStateOverlay.classList.remove('active');
-        setNumpadDisabled(false);
-        isTransitioning = false;
         currentInput = '';
         renderAnswerInput();
         elQuestionCard.classList.remove('correct-flash', 'wrong-flash');
@@ -2096,17 +2203,7 @@
           elQuestionTopicBadge.textContent = currentQuestion.topic;
         }
         elQuestionText.textContent = currentQuestion.text;
-
-        if (examState.active) {
-          elExamModeBanner.classList.add('active');
-          elTierSelectorRow.style.display = 'none';
-          const modeLabel = examState.sourceMode === 'history' ? 'TES KEJUJURAN RIWAYAT' : 'TES VERIFIKASI';
-          elExamProgressText.textContent =
-            '🛡️ ' + modeLabel + ': Soal ' + (examState.currentIndex + 1) + ' / ' + examState.totalQuestions;
-        } else {
-          elExamModeBanner.classList.remove('active');
-          elTierSelectorRow.style.display = 'grid';
-        }
+        renderExamChrome();
 
         updateTimerUI(questionDurationMs, questionDurationMs);
 
@@ -2115,7 +2212,6 @@
           const remaining = Math.max(0, questionDurationMs - elapsed);
           updateTimerUI(remaining, questionDurationMs);
           if (remaining <= 0) {
-            stopQuestionTimer();
             handleTimeout();
           }
         }, 50);
@@ -2147,23 +2243,22 @@
       }
 
       function handleSubmitAnswer() {
-        if (isTransitioning || !currentQuestion) return;
+        if (playState !== PLAY.ANSWERING || !currentQuestion) return;
         const userVal = parseUserInput(currentInput);
         if (Number.isNaN(userVal)) {
           showToast('Ketik angka jawaban terlebih dahulu!');
           return;
         }
 
-        stopQuestionTimer();
-        isTransitioning = true;
-
         const elapsedMs = Math.max(0, performance.now() - questionStartTime);
         const isCorrect = Math.abs(userVal - currentQuestion.answer) < 0.0001;
 
         if (examState.active) {
+          sendPlay('GRADE', { delayMs: 900 });
           handleExamAnswer(isCorrect, elapsedMs);
           return;
         }
+        sendPlay('GRADE', { delayMs: isCorrect ? 650 : 1200 });
 
         checkDailyReset();
         state.stats.totalAnswered += 1;
@@ -2284,20 +2379,17 @@
           const ansFormatted = String(currentQuestion.answer).replace('.', ',');
           setFeedback('Kurang tepat! Jawaban benar: ' + ansFormatted + ' (0 Poin, Combo di-reset)', 'err');
         }
-
-        setTimeout(function () {
-          startNextQuestion();
-        }, isCorrect ? 650 : 1200);
       }
 
       function handleTimeout() {
-        if (isTransitioning || !currentQuestion) return;
-        isTransitioning = true;
+        if (playState !== PLAY.ANSWERING || !currentQuestion) return;
 
         if (examState.active) {
+          sendPlay('GRADE', { delayMs: 900 });
           handleExamAnswer(false, questionDurationMs);
           return;
         }
+        sendPlay('GRADE', { delayMs: 1250 });
 
         state.stats.totalAnswered += 1;
         state.stats.streak = 0;
@@ -2308,10 +2400,6 @@
         sfxWrong();
         const ansFormatted = String(currentQuestion.answer).replace('.', ',');
         setFeedback('⏰ Waktu Habis! Jawaban: ' + ansFormatted + ' (0 Poin, Combo di-reset)', 'err');
-
-        setTimeout(function () {
-          startNextQuestion();
-        }, 1250);
       }
 
       /* ================= TEACHER VERIFICATION & HONESTY EXAM (5 QUESTIONS) ================= */
@@ -2361,14 +2449,14 @@
           questionPool: pool,
           resultsComparison: []
         };
-        switchTab('tabPlay');
+        switchTab('tabPlay', { autoStart: false });
+        sendPlay('EXAM_START');
         setFeedback(
           mode === 'history'
             ? '🔍 Tes Kejujuran dimulai! Menguji 5 soal yang pernah dijawab siswa di rumah.'
             : '🛡️ Mode Verifikasi Guru dimulai! Jawab 5 soal berikut.',
           'info'
         );
-        startNextQuestion();
       }
 
       function handleExamAnswer(isCorrect, elapsedMs) {
@@ -2395,14 +2483,9 @@
           setFeedback('❌ Verifikasi: Salah/Waktu Habis (Jawaban: ' + ansFormatted + ')', 'err');
         }
 
+        // Langkah berikutnya (soal berikut atau hasil akhir) dijadwalkan oleh
+        // state `feedback` → advanceAfterFeedback(), sehingga bisa dibatalkan.
         examState.currentIndex += 1;
-        setTimeout(function () {
-          if (examState.currentIndex >= examState.totalQuestions) {
-            finishVerificationExam();
-          } else {
-            startNextQuestion();
-          }
-        }, 900);
       }
 
       function finishVerificationExam() {
@@ -2421,11 +2504,8 @@
         const speedGapSuspicious = avgHomeSec !== null && (avgSec > avgHomeSec * 2.3 + 2.0);
         const passed = correct >= 4 && !speedGapSuspicious;
 
-        examState.active = false;
-        elExamModeBanner.classList.remove('active');
-        elTierSelectorRow.style.display = 'grid';
+        endExamMode();
 
-        const modal = document.getElementById('examResultModal');
         const title = document.getElementById('examResultTitle');
         const summary = document.getElementById('examResultSummary');
         const details = document.getElementById('examResultDetails');
@@ -2461,9 +2541,9 @@
           (avgHomeSec !== null ? ' <em>(Rata-rata di Rumah: ' + avgHomeSec + ' detik/soal)</em>' : '') + '</div>' +
           rowsHtml;
 
-        modal.classList.add('open');
+        openModal('examResult');
         if (passed) sfxCombo();
-        stopPracticeSession();
+        sendPlay('STOP');
       }
 
       /* ================= REWARD SHOP & CLAIM FLOW ================= */
@@ -2522,13 +2602,13 @@
           showToast('Poin belum cukup untuk menukar hadiah ini.');
           return;
         }
-        pendingClaimRewardId = reward.id;
+        pendingClaimRewardId = reward.id; // dibersihkan oleh closeModal('claim')
         document.getElementById('claimModalDesc').innerHTML =
           'Menukar <strong>' + escapeHtml(reward.icon + ' ' + reward.name) + '</strong> seharga <strong>⭐ ' +
           reward.cost.toLocaleString('id-ID') + ' Poin</strong>.<br/>Masukkan 4-digit PIN Guru untuk memotong poin siswa.';
         const pinInput = document.getElementById('claimPinInput');
         pinInput.value = '';
-        document.getElementById('claimModal').classList.add('open');
+        openModal('claim');
         setTimeout(function () { pinInput.focus(); }, 80);
       }
 
@@ -2541,7 +2621,7 @@
         }
         const reward = state.rewards.find(function (r) { return r.id === pendingClaimRewardId; });
         if (!reward || state.points < reward.cost) {
-          document.getElementById('claimModal').classList.remove('open');
+          closeModal('claim');
           return;
         }
 
@@ -2560,13 +2640,24 @@
         saveState();
         updateHeaderAndStatsUI();
         renderRewardShop();
-        document.getElementById('claimModal').classList.remove('open');
+        closeModal('claim');
         sfxCombo();
         showToast('Berhasil menukar ' + reward.name + '!');
       }
 
       /* ================= TEACHER PANEL LOGIC ================= */
+      // Mesin 2 state: locked ⇄ unlocked. Otomatis terkunci saat meninggalkan tab Menu Guru.
       let teacherUnlocked = false;
+
+      function setTeacherUnlocked(unlocked) {
+        teacherUnlocked = !!unlocked;
+        if (!teacherUnlocked) {
+          document.getElementById('teacherPinInput').value = '';
+          document.getElementById('newTeacherPinInput').value = '';
+        }
+        renderTeacherPanel();
+        renderStateAttrs();
+      }
 
       function renderTeacherPanel() {
         const lockCard = document.getElementById('teacherLockCard');
@@ -2705,8 +2796,75 @@
           .replace(/"/g, '&quot;');
       }
 
+      /* ================= MODAL MANAGER =================
+       * Paling banyak satu modal terbuka. `activeModal` adalah sumber kebenaran.
+       *   null | 'onboarding' (mode: 'register' | 'raiseGrade') | 'claim' | 'examResult'
+       */
+      const MODAL_ELEMENT_IDS = { onboarding: 'onboardingModal', claim: 'claimModal', examResult: 'examResultModal' };
+      let activeModal = null;
+      let onboardingMode = 'register';
+
+      function openModal(name) {
+        if (activeModal && activeModal !== name) closeModal(activeModal);
+        document.getElementById(MODAL_ELEMENT_IDS[name]).classList.add('open');
+        activeModal = name;
+        renderStateAttrs();
+      }
+
+      function closeModal(name) {
+        const target = name || activeModal;
+        if (!target) return;
+        document.getElementById(MODAL_ELEMENT_IDS[target]).classList.remove('open');
+        if (target === 'claim') pendingClaimRewardId = null;
+        if (activeModal === target) activeModal = null;
+        renderStateAttrs();
+      }
+
+      /** Modal pendaftaran pertama tidak boleh ditutup; yang lain boleh (Batal / Escape). */
+      function isModalDismissible(name) {
+        if (name === 'onboarding') return onboardingMode !== 'register';
+        return !!name;
+      }
+
+      function openOnboardingModal(mode) {
+        onboardingMode = mode;
+        const isRegister = mode === 'register';
+        document.getElementById('onboardingTitle').textContent = isRegister
+          ? '👋 Selamat Datang di Mawari Math Sprint!'
+          : '🎓 Naik Kelas / Ubah Nama';
+        document.getElementById('btnSaveOnboarding').textContent = isRegister
+          ? 'Mulai Latihan Berhitung 🚀'
+          : 'Simpan Perubahan';
+        document.getElementById('btnCancelOnboarding').style.display = isRegister ? 'none' : 'block';
+        const sel = document.getElementById('onboardGradeSelect');
+        if (!isRegister) {
+          document.getElementById('onboardNameInput').value = state.profile.name;
+          sel.value = String(state.profile.grade);
+        }
+        // Siswa hanya bisa naik kelas sendiri; menurunkan kelas lewat Guru.
+        Array.from(sel.options).forEach(function (opt) {
+          opt.disabled = !isRegister && Number(opt.value) < state.profile.grade;
+        });
+        openModal('onboarding');
+      }
+
+      /* ================= STATE ATTRIBUTES (read-only, untuk CSS / tes / agen) ================= */
+      const elAppShell = document.querySelector('.app-shell');
+      function renderStateAttrs() {
+        if (!elAppShell) return;
+        elAppShell.setAttribute('data-play-state', playState);
+        elAppShell.setAttribute('data-play-mode', examState.active ? 'exam' : 'practice');
+        elAppShell.setAttribute('data-tab', activeTab);
+        elAppShell.setAttribute('data-teacher', teacherUnlocked ? 'unlocked' : 'locked');
+        elAppShell.setAttribute('data-modal', activeModal || 'none');
+      }
+
       /* ================= NAVIGATION & INPUT BINDINGS ================= */
-      function switchTab(tabId) {
+      let activeTab = 'tabPlay';
+
+      function switchTab(tabId, opts) {
+        const prevTab = activeTab;
+        activeTab = tabId;
         document.querySelectorAll('.tab-pane').forEach(function (p) {
           p.classList.toggle('active', p.id === tabId);
         });
@@ -2714,12 +2872,18 @@
           b.classList.toggle('active', b.getAttribute('data-tab') === tabId);
         });
 
+        if (prevTab === 'tabTeacher' && tabId !== 'tabTeacher') {
+          setTeacherUnlocked(false);
+        }
+
         if (tabId === 'tabPlay') {
-          if (!isPaused && !isSessionStopped) {
-            startNextQuestion();
+          // Kembali dari tab lain → soal baru (perilaku lama dipertahankan).
+          // Menekan tab Latihan yang sudah aktif tidak melakukan apa-apa.
+          if (prevTab !== 'tabPlay' && !(opts && opts.autoStart === false)) {
+            resumeQuestionFlow();
           }
         } else {
-          stopQuestionTimer();
+          sendPlay('SUSPEND'); // menghentikan timer & membatalkan soal berikut yang terjadwal
           if (tabId === 'tabShop') renderRewardShop();
           if (tabId === 'tabTeacher') renderTeacherPanel();
           if (tabId === 'tabSettings') {
@@ -2727,10 +2891,11 @@
             document.getElementById('jsonBackupTextarea').value = JSON.stringify(state);
           }
         }
+        renderStateAttrs();
       }
 
       function handleKeyInput(key) {
-        if (isTransitioning || isPaused || isSessionStopped) return;
+        if (playState !== PLAY.ANSWERING) return;
         sfxTap();
 
         if (key === 'CLEAR') {
@@ -2776,24 +2941,18 @@
 
         // Pause, Resume & Stop Controls
         document.getElementById('btnPauseGame').addEventListener('click', function () {
-          if (isSessionStopped) return;
-          if (isPaused) {
-            resumePractice();
-          } else {
-            pausePractice();
-          }
+          if (playState === PLAY.PAUSED) requestResume();
+          else requestPause();
         });
 
-        document.getElementById('btnStopGame').addEventListener('click', function () {
-          stopPracticeSession();
-        });
+        document.getElementById('btnStopGame').addEventListener('click', requestStop);
+        document.getElementById('btnResumePractice').addEventListener('click', requestResume);
+        document.getElementById('btnStopFromOverlay').addEventListener('click', requestStop);
 
-        document.getElementById('btnResumePractice').addEventListener('click', function () {
-          resumePractice();
-        });
-
-        document.getElementById('btnStopFromOverlay').addEventListener('click', function () {
-          stopPracticeSession();
+        // Layar HP mati / pindah aplikasi: timer tetap berjalan (anti-curang), tetapi
+        // soal berikutnya tidak dimulai sampai layar terlihat lagi.
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) resumeQuestionFlow();
         });
 
         document.getElementById('btnGoShopFromOverlay').addEventListener('click', function () {
@@ -2822,7 +2981,8 @@
             saveState();
             updateHeaderAndStatsUI();
             showToast('Berpindah ke Soal Tier ' + targetTier);
-            startNextQuestion();
+            // Saat Jeda/Stop: tier disimpan, dipakai ketika siswa menekan Lanjut.
+            if (canPresentQuestion()) sendPlay('RESTART');
           });
         });
 
@@ -2836,9 +2996,14 @@
 
         // Physical Keyboard Support
         window.addEventListener('keydown', function (e) {
-          const playActive = document.getElementById('tabPlay').classList.contains('active');
-          const anyModalOpen = document.querySelector('.modal-backdrop.open');
-          if (!playActive || anyModalOpen) return;
+          if (activeModal) {
+            if (e.key === 'Escape' && isModalDismissible(activeModal)) {
+              e.preventDefault();
+              closeModal();
+            }
+            return;
+          }
+          if (activeTab !== 'tabPlay') return;
 
           if (e.key >= '0' && e.key <= '9') {
             e.preventDefault();
@@ -2861,16 +3026,15 @@
           }
         });
 
-        // Onboarding save
-        document.getElementById('btnSaveOnboarding').addEventListener('click', function () {
+        // Onboarding / Naik Kelas save
+        function saveOnboarding() {
           const nameVal = document.getElementById('onboardNameInput').value.trim();
           const gradeVal = Number(document.getElementById('onboardGradeSelect').value) || 1;
           if (!nameVal) {
             showToast('Masukkan nama panggilanmu dulu ya!');
             return;
           }
-          const minAllowedGrade = state.profile.name ? state.profile.grade : 1;
-          if (state.profile.name && gradeVal < minAllowedGrade) {
+          if (onboardingMode === 'raiseGrade' && gradeVal < state.profile.grade) {
             showToast('Siswa hanya bisa naik kelas. Hubungi Guru untuk menurunkan kelas.');
             return;
           }
@@ -2878,47 +3042,54 @@
           state.profile.grade = gradeVal;
           state.profile.selectedTier = gradeToMinTier(gradeVal);
           saveState();
-          document.getElementById('onboardingModal').classList.remove('open');
+          closeModal('onboarding');
           updateHeaderAndStatsUI();
           sfxCombo();
-          startNextQuestion();
+          // Pendaftaran pertama di tab Latihan → soal pertama dimulai. Dari tab Data & Profil
+          // tidak ada soal yang dimulai di latar belakang.
+          resumeQuestionFlow();
+        }
+        document.getElementById('btnSaveOnboarding').addEventListener('click', saveOnboarding);
+        document.getElementById('onboardNameInput').addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); saveOnboarding(); }
+        });
+        document.getElementById('btnCancelOnboarding').addEventListener('click', function () {
+          if (isModalDismissible('onboarding')) closeModal('onboarding');
         });
 
         // Raise grade button in profile
         document.getElementById('btnRaiseGradeModal').addEventListener('click', function () {
-          document.getElementById('onboardNameInput').value = state.profile.name;
-          const sel = document.getElementById('onboardGradeSelect');
-          sel.value = String(state.profile.grade);
-          // Disable lower grades for student self-service
-          Array.from(sel.options).forEach(function (opt) {
-            opt.disabled = Number(opt.value) < state.profile.grade;
-          });
-          document.getElementById('onboardingModal').classList.add('open');
+          openOnboardingModal('raiseGrade');
         });
 
         // Reward Claim Modal
         document.getElementById('btnCancelClaim').addEventListener('click', function () {
-          document.getElementById('claimModal').classList.remove('open');
+          closeModal('claim');
         });
         document.getElementById('btnConfirmClaim').addEventListener('click', confirmRewardClaim);
+        document.getElementById('claimPinInput').addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); confirmRewardClaim(); }
+        });
 
         // Teacher Unlock / Lock
-        document.getElementById('btnUnlockTeacher').addEventListener('click', function () {
+        function unlockTeacher() {
           const pin = document.getElementById('teacherPinInput').value.trim();
           if (pin === state.teacherPin) {
-            teacherUnlocked = true;
             document.getElementById('teacherPinInput').value = '';
-            renderTeacherPanel();
+            setTeacherUnlocked(true);
             showToast('Panel Guru terbuka.');
           } else {
             sfxWrong();
             showToast('PIN Guru salah!');
           }
+        }
+        document.getElementById('btnUnlockTeacher').addEventListener('click', unlockTeacher);
+        document.getElementById('teacherPinInput').addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); unlockTeacher(); }
         });
 
         document.getElementById('btnLockTeacher').addEventListener('click', function () {
-          teacherUnlocked = false;
-          renderTeacherPanel();
+          setTeacherUnlocked(false);
           showToast('Panel Guru dikunci.');
         });
 
@@ -2930,15 +3101,14 @@
         });
 
         document.getElementById('btnCancelExam').addEventListener('click', function () {
-          examState.active = false;
-          elExamModeBanner.classList.remove('active');
-          elTierSelectorRow.style.display = 'grid';
+          endExamMode();
           showToast('Tes Verifikasi dibatalkan.');
-          startNextQuestion();
+          sendPlay('EXAM_CANCEL'); // kembali ke latihan biasa dengan soal baru
+          renderStateAttrs();
         });
 
         document.getElementById('btnCloseExamResult').addEventListener('click', function () {
-          document.getElementById('examResultModal').classList.remove('open');
+          closeModal('examResult');
         });
 
         // Teacher edit student profile
@@ -3070,7 +3240,7 @@
             showToast('Format JSON tidak valid!');
             return;
           }
-          state = Object.assign(createDefaultState(), parsed);
+          state = normalizeState(parsed);
           checkDailyReset();
           enforceTierLock();
           saveState();
@@ -3090,10 +3260,12 @@
         updateHeaderAndStatsUI();
         renderRewardShop();
 
+        renderStateAttrs();
+
         if (!state.profile.name) {
-          document.getElementById('onboardingModal').classList.add('open');
+          openOnboardingModal('register');
         } else {
-          startNextQuestion();
+          resumeQuestionFlow();
         }
       };
     })();
