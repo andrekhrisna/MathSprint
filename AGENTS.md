@@ -23,7 +23,7 @@ instead of inspecting DOM classes:
 | `data-play-mode`  | `practice` · `exam`                                           |
 | `data-tab`        | `tabPlay` · `tabShop` · `tabTeacher` · `tabSettings`          |
 | `data-teacher`    | `locked` · `unlocked`                                         |
-| `data-modal`      | `none` · `onboarding` · `claim` · `examResult`                |
+| `data-modal`      | `none` · `onboarding` · `claim` · `importBackup` · `examResult` |
 
 ### 1. Play session — `sendPlay(event)`
 
@@ -75,7 +75,7 @@ At most one modal is open (`activeModal`). The onboarding modal has two modes se
 - `register` (first run): cannot be dismissed.
 - `raiseGrade` (from "Naik Kelas"): has Batal, closes on Escape, and only allows raising the grade.
 
-Closing `claim` clears `pendingClaimRewardId`. While a modal is open, practice keyboard shortcuts are disabled.
+Closing `claim` clears `pendingClaimRewardId`. Closing `importBackup` clears `pendingImport`. While a modal is open, practice keyboard shortcuts are disabled.
 
 ### 3. Teacher panel: `setTeacherUnlocked(bool)`
 
@@ -91,6 +91,13 @@ and calls `resumeQuestionFlow()` when entering it (unless `autoStart: false`, us
 
 The single place where raw JSON (from `localStorage` or a backup import) becomes a valid `state`. Put schema
 defaults and migrations here. `checkDailyReset()` rolls `state.daily` over at local midnight.
+
+**Teacher PIN rules (security):**
+- The PIN is a per-device setting. It is stored only in `localStorage` and changed in Menu Guru.
+- Backups (download, copy, text box) are built by `serializeBackup()`, which removes `teacherPin`.
+  Never use `JSON.stringify(state)` for anything a user can see.
+- Restoring a backup goes `requestImport()` → `importBackup` modal (summary + teacher PIN) → `confirmImport()`.
+  `confirmImport()` always keeps the device's current PIN, even if the file contains one.
 
 ## Conventions
 

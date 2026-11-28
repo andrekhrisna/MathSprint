@@ -278,11 +278,52 @@ const tests = {
     await page.click('[data-tab="tabSettings"]');
     await page.fill('#jsonBackupTextarea', JSON.stringify({ profile: { name: 'Sari' }, stats: { streak: 2 } }));
     await page.click('#btnImportFromTextarea');
+    await page.fill('#importPinInput', '9909');
+    await page.press('#importPinInput', 'Enter');
     const s = await saved(page);
     assert.strictEqual(s.profile.name, 'Sari');
     assert.strictEqual(s.profile.grade, 1);
     assert.strictEqual(s.stats.bestStreak, 0);
     assert.notStrictEqual(await page.textContent('#statBestStreak'), '🔥 undefined');
+  },
+
+  async 'SECURITY: backup text and download never contain the teacher PIN'(page) {
+    await page.click('[data-tab="tabSettings"]');
+    const text = await page.inputValue('#jsonBackupTextarea');
+    assert.ok(text.includes('"profile"'), 'backup has data');
+    assert.ok(!text.includes('teacherPin') && !text.includes('9909'), 'no PIN in textarea');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#btnExportJsonFile')]);
+    const file = require('fs').readFileSync(await download.path(), 'utf8');
+    assert.ok(!file.includes('teacherPin') && !file.includes('9909'), 'no PIN in downloaded file');
+  },
+
+  async 'SECURITY: restoring a backup requires the teacher PIN'(page) {
+    await page.click('[data-tab="tabSettings"]');
+    await page.fill('#jsonBackupTextarea', JSON.stringify({ profile: { name: 'Budi' }, points: 99999 }));
+    await page.click('#btnImportFromTextarea');
+    assert.strictEqual(await attr(page, 'modal'), 'importBackup');
+    assert.match(await page.textContent('#importSummary'), /99\.999/);
+    await page.fill('#importPinInput', '0000');
+    await page.click('#btnConfirmImport');
+    assert.strictEqual(await attr(page, 'modal'), 'importBackup', 'stays open on wrong PIN');
+    assert.strictEqual((await saved(page)).points, 0);
+    await page.keyboard.press('Escape');
+    assert.strictEqual(await attr(page, 'modal'), 'none');
+    assert.strictEqual((await saved(page)).points, 0);
+  },
+
+  async 'SECURITY: a backup cannot replace the device PIN'(page) {
+    await page.click('[data-tab="tabSettings"]');
+    await page.fill('#jsonBackupTextarea', JSON.stringify({ profile: { name: 'Budi' }, teacherPin: '0000' }));
+    await page.click('#btnImportFromTextarea');
+    await page.fill('#importPinInput', '9909');
+    await page.click('#btnConfirmImport');
+    assert.strictEqual(await attr(page, 'modal'), 'none');
+    assert.strictEqual((await saved(page)).teacherPin, '9909');
+    await page.click('[data-tab="tabTeacher"]');
+    await page.fill('#teacherPinInput', '0000');
+    await page.click('#btnUnlockTeacher');
+    assert.strictEqual(await attr(page, 'teacher'), 'locked');
   }
 };
 

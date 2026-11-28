@@ -1391,6 +1391,23 @@
       </div>
     </div>
 
+    <!-- MODAL 2b: RESTORE BACKUP — TEACHER PIN CONFIRMATION -->
+    <div id="importModal" class="modal-backdrop">
+      <div class="modal-card">
+        <h3>💾 Pulihkan Data Cadangan</h3>
+        <p>Memulihkan cadangan akan <strong>mengganti</strong> semua data siswa di perangkat ini. Periksa ringkasannya, lalu Guru memasukkan PIN untuk melanjutkan.</p>
+        <div id="importSummary" style="background:var(--surface-soft);padding:10px;border-radius:10px;font-size:12px;line-height:1.6;"></div>
+        <div class="form-group">
+          <label for="importPinInput">PIN Guru (4 Digit)</label>
+          <input id="importPinInput" type="password" inputmode="numeric" maxlength="4" class="form-input" placeholder="••••" />
+        </div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button id="btnCancelImport" type="button" class="btn btn-outline">Batal</button>
+          <button id="btnConfirmImport" type="button" class="btn btn-success">Pulihkan Data</button>
+        </div>
+      </div>
+    </div>
+
     <!-- MODAL 3: EXAM RESULT SUMMARY -->
     <div id="examResultModal" class="modal-backdrop">
       <div class="modal-card">
@@ -1516,6 +1533,16 @@
         } catch (err) {
           // Ignore storage quota errors in restricted frames
         }
+      }
+
+      /**
+       * Data cadangan (unduh / salin / kotak teks) TIDAK PERNAH berisi PIN Guru,
+       * supaya siswa tidak bisa membaca atau mengganti PIN lewat file cadangan.
+       */
+      function serializeBackup(pretty) {
+        const copy = Object.assign({}, state);
+        delete copy.teacherPin;
+        return JSON.stringify(copy, null, pretty ? 2 : 0);
       }
 
       function checkDailyReset() {
@@ -2798,9 +2825,9 @@
 
       /* ================= MODAL MANAGER =================
        * Paling banyak satu modal terbuka. `activeModal` adalah sumber kebenaran.
-       *   null | 'onboarding' (mode: 'register' | 'raiseGrade') | 'claim' | 'examResult'
+       *   null | 'onboarding' (mode: 'register' | 'raiseGrade') | 'claim' | 'importBackup' | 'examResult'
        */
-      const MODAL_ELEMENT_IDS = { onboarding: 'onboardingModal', claim: 'claimModal', examResult: 'examResultModal' };
+      const MODAL_ELEMENT_IDS = { onboarding: 'onboardingModal', claim: 'claimModal', importBackup: 'importModal', examResult: 'examResultModal' };
       let activeModal = null;
       let onboardingMode = 'register';
 
@@ -2816,6 +2843,10 @@
         if (!target) return;
         document.getElementById(MODAL_ELEMENT_IDS[target]).classList.remove('open');
         if (target === 'claim') pendingClaimRewardId = null;
+        if (target === 'importBackup') {
+          pendingImport = null;
+          document.getElementById('importPinInput').value = '';
+        }
         if (activeModal === target) activeModal = null;
         renderStateAttrs();
       }
@@ -2888,7 +2919,7 @@
           if (tabId === 'tabTeacher') renderTeacherPanel();
           if (tabId === 'tabSettings') {
             updateHeaderAndStatsUI();
-            document.getElementById('jsonBackupTextarea').value = JSON.stringify(state);
+            document.getElementById('jsonBackupTextarea').value = serializeBackup(false);
           }
         }
         renderStateAttrs();
@@ -3173,7 +3204,7 @@
 
         // Export JSON File
         document.getElementById('btnExportJsonFile').addEventListener('click', function () {
-          const dataStr = JSON.stringify(state, null, 2);
+          const dataStr = serializeBackup(true);
           const blob = new Blob([dataStr], { type: 'application/json' });
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
@@ -3189,7 +3220,7 @@
 
         // Copy JSON to clipboard
         document.getElementById('btnCopyJsonText').addEventListener('click', function () {
-          const txt = JSON.stringify(state);
+          const txt = serializeBackup(false);
           const area = document.getElementById('jsonBackupTextarea');
           area.value = txt;
           area.select();
@@ -3216,7 +3247,7 @@
           if (!file) return;
           const reader = new FileReader();
           reader.onload = function (ev) {
-            applyImportedJson(ev.target.result);
+            requestImport(ev.target.result);
           };
           reader.readAsText(file);
           e.target.value = '';
@@ -3229,28 +3260,67 @@
             showToast('Tempelkan teks JSON terlebih dahulu.');
             return;
           }
-          applyImportedJson(raw);
+          requestImport(raw);
+        });
+
+        document.getElementById('btnCancelImport').addEventListener('click', function () {
+          closeModal('importBackup');
+        });
+        document.getElementById('btnConfirmImport').addEventListener('click', confirmImport);
+        document.getElementById('importPinInput').addEventListener('keydown', function (e) {
+          if (e.key === 'Enter') { e.preventDefault(); confirmImport(); }
         });
       }
 
-      function applyImportedJson(rawJson) {
+      /* ---- Pulihkan cadangan: validasi → ringkasan + PIN Guru → terapkan ---- */
+      let pendingImport = null; // objek cadangan yang sudah divalidasi, menunggu PIN Guru
+
+      function requestImport(rawJson) {
+        let parsed;
         try {
-          const parsed = JSON.parse(rawJson);
-          if (!parsed || typeof parsed !== 'object' || !parsed.profile) {
-            showToast('Format JSON tidak valid!');
-            return;
-          }
-          state = normalizeState(parsed);
-          checkDailyReset();
-          enforceTierLock();
-          saveState();
-          updateHeaderAndStatsUI();
-          renderRewardShop();
-          showToast('Data siswa & poin berhasil dipulihkan!');
+          parsed = JSON.parse(rawJson);
         } catch (err) {
           sfxWrong();
           showToast('Gagal membaca JSON! Pastikan formatnya benar.');
+          return;
         }
+        if (!parsed || typeof parsed !== 'object' || !parsed.profile) {
+          showToast('Format JSON tidak valid!');
+          return;
+        }
+        const preview = normalizeState(parsed);
+        document.getElementById('importSummary').innerHTML =
+          '<div><strong>Nama:</strong> ' + escapeHtml(preview.profile.name || '-') + ' (' + escapeHtml(formatGradeLabel(preview.profile.grade)) + ')</div>' +
+          '<div><strong>Poin di cadangan:</strong> ⭐ ' + Number(preview.points || 0).toLocaleString('id-ID') +
+            ' <em>(saat ini: ⭐ ' + state.points.toLocaleString('id-ID') + ')</em></div>' +
+          '<div><strong>Total dijawab benar:</strong> ' + Number(preview.stats.totalCorrect || 0) + ' soal</div>' +
+          '<div><strong>Riwayat penukaran:</strong> ' + preview.redemptions.length + ' kali</div>';
+        pendingImport = parsed;
+        openModal('importBackup');
+        setTimeout(function () { document.getElementById('importPinInput').focus(); }, 80);
+      }
+
+      function confirmImport() {
+        if (!pendingImport) {
+          closeModal('importBackup');
+          return;
+        }
+        if (document.getElementById('importPinInput').value.trim() !== state.teacherPin) {
+          sfxWrong();
+          showToast('PIN Guru salah! Data tidak dipulihkan.');
+          return;
+        }
+        const currentPin = state.teacherPin;
+        state = normalizeState(pendingImport);
+        state.teacherPin = currentPin; // PIN milik perangkat ini, tidak pernah diambil dari cadangan
+        checkDailyReset();
+        enforceTierLock();
+        saveState();
+        closeModal('importBackup');
+        updateHeaderAndStatsUI();
+        renderRewardShop();
+        document.getElementById('jsonBackupTextarea').value = serializeBackup(false);
+        showToast('Data siswa & poin berhasil dipulihkan!');
       }
 
       /* ================= INITIALIZATION ================= */
