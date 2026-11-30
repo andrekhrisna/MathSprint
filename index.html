@@ -1025,6 +1025,72 @@
       color: var(--accent-dark);
       white-space: nowrap;
     }
+
+    .dir-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      max-height: 210px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+
+    .dir-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--surface-soft);
+      cursor: pointer;
+      text-align: left;
+      width: 100%;
+      transition: border-color 0.12s ease, background-color 0.12s ease;
+    }
+
+    .dir-item:active {
+      transform: scale(0.98);
+    }
+
+    .dir-item.selected-dir {
+      border-color: var(--primary);
+      background: var(--primary-light);
+    }
+
+    .dir-item.sibling-dir {
+      border-color: #6ee7b7;
+      background: #ecfdf5;
+    }
+
+    .dir-item-name {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--text-main);
+      line-height: 1.25;
+    }
+
+    .dir-item-meta {
+      font-size: 11px;
+      color: var(--text-sub);
+      margin-top: 2px;
+    }
+
+    .confirm-student-box {
+      display: none;
+      background: #eef2ff;
+      border: 1.5px solid #818cf8;
+      border-radius: 12px;
+      padding: 10px 12px;
+      font-size: 12px;
+      color: #1e1b4b;
+      line-height: 1.45;
+    }
+
+    .confirm-student-box.open {
+      display: block;
+    }
   </style>
 </head>
 <body>
@@ -1369,7 +1435,6 @@
         <div class="section-card">
           <div class="section-title">
             <span>📊 Statistik Latihan Siswa</span>
-            <button id="btnRaiseGradeModal" type="button" class="btn btn-outline btn-sm">Naik Kelas</button>
           </div>
           <div class="stat-grid">
             <div class="stat-box">
@@ -1458,40 +1523,76 @@
       </button>
     </nav>
 
-    <!-- MODAL 1: ONBOARDING / REGISTRATION / ADD PROFILE -->
+    <!-- MODAL 1: ONBOARDING / PILIH NAMA DARI DATA SISWA -->
     <div id="onboardingModal" class="modal-backdrop">
       <div class="modal-card">
-        <h3 id="onboardingModalTitle">👋 Selamat Datang di Mawari Math Sprint!</h3>
+        <h3 id="onboardingModalTitle">👋 Cari &amp; Pilih Namamu</h3>
         <p id="onboardingModalDesc">
-          Masukkan nama panggilan dan pilih kelasmu di <strong>Rumah Singgah Mawari</strong>. Tingkat kesulitan akan menyesuaikan kelasmu (kamu boleh mencoba Tier lebih tinggi, tapi tidak bisa turun ke bawah kelasmu).
+          Ketik sebagian namamu untuk memilih data resmi siswa <strong>Rumah Singgah Mawari</strong>. Kelas dan tingkat kesulitan soal otomatis menyesuaikan data guru.
         </p>
-        <div class="form-group">
-          <label for="onboardNameInput">Nama Panggilan</label>
-          <input id="onboardNameInput" type="text" class="form-input" placeholder="Contoh: Budi" maxlength="25" />
+
+        <!-- Directory Search Mode -->
+        <div id="directoryPickerWrap" style="display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input id="studentSearchInput" type="text" class="form-input" placeholder="🔍 Ketik namamu (misal: Rava, Aisyah)..." autocomplete="off" />
+            <button id="btnRefreshDirectory" type="button" class="btn btn-outline btn-sm" title="Muat Ulang Data Siswa" style="flex-shrink:0;">
+              🔄
+            </button>
+          </div>
+          <div id="directoryStatusText" style="font-size:11px;color:var(--text-sub);font-weight:700;">
+            Memuat daftar siswa dari Data Siswa Mawari...
+          </div>
+
+          <!-- Sibling Recommendation Box (same ID_Keluarga) -->
+          <div id="siblingSuggestWrap" style="display:none;flex-direction:column;gap:5px;">
+            <div style="font-size:11.5px;font-weight:800;color:#065f46;">
+              👨‍👩‍👧‍👦 Saran Saudara Satu Keluarga:
+            </div>
+            <div id="siblingSuggestList" class="dir-list" style="max-height:110px;"></div>
+          </div>
+
+          <!-- Search Results List -->
+          <div id="studentDirectoryList" class="dir-list"></div>
+
+          <!-- Identity Confirmation Box -->
+          <div id="studentConfirmBox" class="confirm-student-box"></div>
         </div>
-        <div class="form-group">
-          <label for="onboardGradeSelect">Pilih Kelas Saat Ini</label>
-          <select id="onboardGradeSelect" class="form-select">
-            <option value="1">Kelas 1 SD (Tier 1: Tambah & Kurang)</option>
-            <option value="2">Kelas 2 SD (Tier 1: Tambah & Kurang)</option>
-            <option value="3">Kelas 3 SD (Tier 1: Tambah & Kurang)</option>
-            <option value="4">Kelas 4 SD (Tier 2: Kali, Bagi & Campuran)</option>
-            <option value="5">Kelas 5 SD (Tier 2: Kali, Bagi & Campuran)</option>
-            <option value="6">Kelas 6 SD (Tier 2: Kali, Bagi & Campuran)</option>
-            <option value="7">Kelas 7 SMP (Tier 3: Negatif, Desimal & Akar)</option>
-            <option value="8">Kelas 8 SMP (Tier 3: Negatif, Desimal & Akar)</option>
-            <option value="9">Kelas 9 SMP (Tier 3: Negatif, Desimal & Akar)</option>
-            <option value="10">Kelas 10 SMA (Tier 4: Persen, Cepat & Aljabar)</option>
-            <option value="11">Kelas 11 SMA (Tier 4: Persen, Cepat & Aljabar)</option>
-            <option value="12">Kelas 12 SMA (Tier 4: Persen, Cepat & Aljabar)</option>
-          </select>
+
+        <!-- Optional Manual Fallback (Only if offline & no cached directory / URL not set yet) -->
+        <div id="manualFallbackWrap" style="display:none;flex-direction:column;gap:8px;">
+          <div class="form-group" style="margin-bottom:4px;">
+            <label for="onboardNameInput">Nama Panggilan (Mode Offline Sementara)</label>
+            <input id="onboardNameInput" type="text" class="form-input" placeholder="Contoh: Budi" maxlength="35" />
+          </div>
+          <div class="form-group" style="margin-bottom:4px;">
+            <label for="onboardGradeSelect">Pilih Kelas Saat Ini</label>
+            <select id="onboardGradeSelect" class="form-select">
+              <option value="1">Kelas 1 SD (Tier 1: Tambah & Kurang)</option>
+              <option value="2">Kelas 2 SD (Tier 1: Tambah & Kurang)</option>
+              <option value="3">Kelas 3 SD (Tier 1: Tambah & Kurang)</option>
+              <option value="4">Kelas 4 SD (Tier 2: Kali, Bagi & Campuran)</option>
+              <option value="5">Kelas 5 SD (Tier 2: Kali, Bagi & Campuran)</option>
+              <option value="6">Kelas 6 SD (Tier 2: Kali, Bagi & Campuran)</option>
+              <option value="7">Kelas 7 SMP (Tier 3: Negatif, Desimal & Akar)</option>
+              <option value="8">Kelas 8 SMP (Tier 3: Negatif, Desimal & Akar)</option>
+              <option value="9">Kelas 9 SMP (Tier 3: Negatif, Desimal & Akar)</option>
+              <option value="10">Kelas 10 SMA (Tier 4: Persen, Cepat & Aljabar)</option>
+              <option value="11">Kelas 11 SMA (Tier 4: Persen, Cepat & Aljabar)</option>
+              <option value="12">Kelas 12 SMA (Tier 4: Persen, Cepat & Aljabar)</option>
+            </select>
+          </div>
         </div>
+
+        <button id="btnToggleManualFallback" type="button" class="btn btn-outline btn-sm" style="font-size:11px;display:none;">
+          Daftar siswa tidak muncul? Isi manual sementara
+        </button>
+
         <div style="display:flex;gap:8px;">
           <button id="btnCancelOnboarding" type="button" class="btn btn-outline" style="display:none;">
             Batal
           </button>
-          <button id="btnSaveOnboarding" type="button" class="btn btn-primary" style="flex:1;">
-            Mulai Latihan Berhitung 🚀
+          <button id="btnSaveOnboarding" type="button" class="btn btn-primary" style="flex:1;" disabled>
+            Pilih Namamu Dulu
           </button>
         </div>
       </div>
@@ -1560,21 +1661,65 @@
       // TEMPEL URL WEB APP GOOGLE APPS SCRIPT DI BAWAH INI SEBELUM UPLOAD KE GITHUB PAGES:
       const DEFAULT_SHEET_SYNC_URL = 'https://script.google.com/macros/s/AKfycbz8YZHVGrJdcPIHVznFnYPPs5QGJaGuUkxem-9ETk7QXtg0NAu1B5qWIGTi7sRleNBt/exec';
 
+      const DIRECTORY_CACHE_KEY = 'mawari_student_directory_v1';
+
       const APPS_SCRIPT_TEMPLATE = [
         '// =====================================================================',
         '// MAWARI MATH SPRINT — STANDALONE APPS SCRIPT (CARA 1: ANTI BENTROK)',
+        '// Terintegrasi dengan tab "Data Siswa" (doGet) + Rekap & Log (doPost)',
         '// Buat project baru di https://script.google.com lalu tempel skrip ini.',
         '// Ganti SPREADSHEET_ID dengan ID dari URL Google Sheets Mawari Management System:',
         '// contoh URL: https://docs.google.com/spreadsheets/d/>>>ID_DI_SINI<<</edit',
         '// =====================================================================',
         'var SPREADSHEET_ID = "TEMPEL_ID_SPREADSHEET_MAWARI_DI_SINI";',
+        'var SHEET_DATA_SISWA = "Data Siswa";',
         'var SHEET_REKAP = "MS_Rekap_Siswa";',
         'var SHEET_LOG = "MS_Log_Harian";',
         '',
+        '// 1. AMBIL DAFTAR SISWA AKTIF (KELAS 1-12, KECUALI TK, TANPA DATA SENSITIF)',
+        'function doGet(e) {',
+        '  try {',
+        '    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);',
+        '    var sheet = ss.getSheetByName(SHEET_DATA_SISWA);',
+        '    if (!sheet) {',
+        '      return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Tab Data Siswa tidak ditemukan" })).setMimeType(ContentService.MimeType.JSON);',
+        '    }',
+        '    var values = sheet.getDataRange().getValues();',
+        '    var students = [];',
+        '    for (var i = 1; i < values.length; i++) {',
+        '      var row = values[i];',
+        '      var name = String(row[0] || "").trim();      // Kolom A: Nama Anak',
+        '      var branch = String(row[1] || "").trim();    // Kolom B: Pusat/Cabang',
+        '      var kelasRaw = String(row[2] || "").trim();  // Kolom C: Kelas',
+        '      var familyId = String(row[11] || "").trim(); // Kolom L: ID_Keluarga',
+        '      var studentId = String(row[12] || "").trim();// Kolom M: ID Siswa',
+        '      var aktif = String(row[13] || "").trim().toUpperCase(); // Kolom N: Aktif',
+        '',
+        '      // Hanya siswa Aktif = YA dan Kelas angka 1-12 (TK dikecualikan)',
+        '      var gradeNum = parseInt(kelasRaw, 10);',
+        '      if (aktif !== "YA" || !name || !studentId || isNaN(gradeNum) || gradeNum < 1 || gradeNum > 12) {',
+        '        continue;',
+        '      }',
+        '      students.push({',
+        '        id: studentId,',
+        '        name: name,',
+        '        branch: branch,',
+        '        grade: gradeNum,',
+        '        familyId: familyId',
+        '      });',
+        '    }',
+        '    students.sort(function(a, b) { return a.name.localeCompare(b.name); });',
+        '    return ContentService.createTextOutput(JSON.stringify({ status: "ok", students: students })).setMimeType(ContentService.MimeType.JSON);',
+        '  } catch (err) {',
+        '    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: String(err) })).setMimeType(ContentService.MimeType.JSON);',
+        '  }',
+        '}',
+        '',
+        '// 2. TERIMA REKAP & LOG HARIAN DARI HP SISWA (DENGAN LOCKSERVICE ANTI BENTROK)',
         'function doPost(e) {',
         '  var lock = LockService.getScriptLock();',
         '  try {',
-        '    lock.waitLock(15000); // Antre aman jika banyak siswa sinkron bersamaan',
+        '    lock.waitLock(15000);',
         '    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);',
         '    var rekap = ss.getSheetByName(SHEET_REKAP) || ss.insertSheet(SHEET_REKAP);',
         '    var logSheet = ss.getSheetByName(SHEET_LOG) || ss.insertSheet(SHEET_LOG);',
@@ -1591,7 +1736,6 @@
         '    var d = JSON.parse(e.postData.contents);',
         '    var now = new Date();',
         '',
-        '    // 1. Update atau tambah baris di "MS_Rekap_Siswa" berdasarkan ID Siswa',
         '    var rekapValues = rekap.getDataRange().getValues();',
         '    var foundRow = -1;',
         '    for (var i = 1; i < rekapValues.length; i++) {',
@@ -1607,7 +1751,6 @@
         '      rekap.appendRow(rekapRow);',
         '    }',
         '',
-        '    // 2. Tambahkan catatan riwayat ke "MS_Log_Harian"',
         '    logSheet.appendRow([now, d.dailyDate, d.studentId, d.name, d.gradeLabel, d.dailyPoints, d.totalPoints, d.dailyCorrect, d.dailyAnswered, d.avgSec, d.ultraFastCount, d.lateNightCount, d.recentQuestions]);',
         '',
         '    return ContentService.createTextOutput(JSON.stringify({ status: "ok" })).setMimeType(ContentService.MimeType.JSON);',
@@ -1679,14 +1822,16 @@
         };
       }
 
-      function createStudentRecord(id, name, grade) {
+      function createStudentRecord(id, name, grade, branch, familyId) {
         const g = Number(grade) || 1;
         return {
           id: id || ('stu_' + Date.now() + '_' + Math.floor(Math.random() * 1000)),
           profile: {
             name: name || '',
             grade: g,
-            selectedTier: gradeToMinTier(g)
+            selectedTier: gradeToMinTier(g),
+            branch: branch || '',
+            familyId: familyId || ''
           },
           points: 0,
           daily: {
@@ -2305,7 +2450,10 @@
         }
       }
 
-      function syncAllStudentsToSheets(isManual) {
+      let hasUnsyncedChanges = false;
+      let lastAutoSyncAt = 0;
+
+      function syncAllStudentsToSheets(isManual, useBeaconOnExit) {
         saveState();
         const url = getActiveSyncUrl();
         if (!url) {
@@ -2325,8 +2473,36 @@
           return;
         }
 
+        const nowMs = Date.now();
+        if (!isManual && (nowMs - lastAutoSyncAt) < 3000) {
+          return; // Cegah kirim ganda jika visibilitychange & pagehide aktif bersamaan
+        }
+
         const studentsToSync = store.students.filter(function (st) { return st.profile && st.profile.name; });
         if (studentsToSync.length === 0) return;
+
+        lastAutoSyncAt = nowMs;
+
+        // Mode keluar/pindah aplikasi: pakai sendBeacon agar browser HP tetap menyelesaikan pengiriman
+        if (useBeaconOnExit && typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+          let allQueued = true;
+          studentsToSync.forEach(function (stu) {
+            const payloadStr = JSON.stringify(buildSyncPayloadForStudent(stu));
+            const blob = new Blob([payloadStr], { type: 'text/plain;charset=utf-8' });
+            const ok = navigator.sendBeacon(url, blob);
+            if (!ok) allQueued = false;
+          });
+          if (allQueued) {
+            hasUnsyncedChanges = false;
+            store.pendingSync = false;
+            store.lastSyncAt = new Date().toLocaleString('id-ID', {
+              day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+            });
+            saveState();
+            updateSyncStatusUI();
+            return;
+          }
+        }
 
         if (isManual) showToast('Mengirim progres ke Google Sheets...');
 
@@ -2335,12 +2511,14 @@
           return fetch(url, {
             method: 'POST',
             mode: 'no-cors',
+            keepalive: true,
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
             body: JSON.stringify(payload)
           });
         });
 
         Promise.all(promises).then(function () {
+          hasUnsyncedChanges = false;
           store.pendingSync = false;
           store.lastSyncAt = new Date().toLocaleString('id-ID', {
             day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
@@ -2732,7 +2910,11 @@
           dLog.pointsEarned += actualAdded;
           sessionPointsEarned += actualAdded;
           sessionCorrectCount += 1;
+          hasUnsyncedChanges = true;
           saveState();
+          if (sessionCorrectCount % 5 === 0) {
+            syncAllStudentsToSheets(false, false);
+          }
           updateHeaderAndStatsUI();
 
           elQuestionCard.classList.add('correct-flash');
@@ -2757,6 +2939,7 @@
           }
         } else {
           state.stats.streak = 0;
+          hasUnsyncedChanges = true;
           saveState();
           updateHeaderAndStatsUI();
           elQuestionCard.classList.add('wrong-flash');
@@ -3401,43 +3584,259 @@
         document.getElementById('profileSwitcherModal').classList.add('open');
       }
 
+      /* ================= STUDENT DIRECTORY (FROM GOOGLE SHEETS DATA SISWA) ================= */
+      let studentDirectory = [];
+      let selectedDirStudent = null;
+      let isManualFallbackActive = false;
+
+      function loadCachedDirectory() {
+        try {
+          const raw = localStorage.getItem(DIRECTORY_CACHE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) studentDirectory = parsed;
+          }
+        } catch (e) {}
+      }
+
+      function saveCachedDirectory(list) {
+        try {
+          localStorage.setItem(DIRECTORY_CACHE_KEY, JSON.stringify(list));
+        } catch (e) {}
+      }
+
+      function syncLocalProfilesWithDirectory() {
+        if (!Array.isArray(studentDirectory) || studentDirectory.length === 0) return;
+        let changed = false;
+        store.students.forEach(function (stu) {
+          const match = studentDirectory.find(function (d) { return String(d.id) === String(stu.id); });
+          if (match) {
+            if (stu.profile.name !== match.name) { stu.profile.name = match.name; changed = true; }
+            if (Number(stu.profile.grade) !== Number(match.grade)) {
+              stu.profile.grade = Number(match.grade);
+              const minT = gradeToMinTier(stu.profile.grade);
+              if (stu.profile.selectedTier < minT) stu.profile.selectedTier = minT;
+              changed = true;
+            }
+            if (stu.profile.branch !== (match.branch || '')) { stu.profile.branch = match.branch || ''; changed = true; }
+            if (stu.profile.familyId !== (match.familyId || '')) { stu.profile.familyId = match.familyId || ''; changed = true; }
+          }
+        });
+        if (changed) {
+          syncStateFromActiveStudent();
+          enforceTierLock();
+          saveState();
+          updateHeaderAndStatsUI();
+        }
+      }
+
+      function fetchStudentDirectory(forceToast) {
+        const url = getActiveSyncUrl();
+        const statusEl = document.getElementById('directoryStatusText');
+        const toggleBtn = document.getElementById('btnToggleManualFallback');
+
+        if (!url) {
+          if (statusEl) {
+            statusEl.textContent = 'URL Google Sheets belum dipasang. Gunakan isi manual sementara atau pasang URL di Menu Guru.';
+          }
+          if (toggleBtn) toggleBtn.style.display = 'inline-flex';
+          setManualFallbackMode(studentDirectory.length === 0);
+          return Promise.resolve(studentDirectory);
+        }
+
+        if (statusEl) statusEl.textContent = '⏳ Memuat daftar nama dari tab Data Siswa...';
+
+        return fetch(url, { method: 'GET' })
+          .then(function (res) { return res.json(); })
+          .then(function (data) {
+            if (data && data.status === 'ok' && Array.isArray(data.students)) {
+              studentDirectory = data.students;
+              saveCachedDirectory(studentDirectory);
+              syncLocalProfilesWithDirectory();
+              if (statusEl) {
+                statusEl.textContent = '✅ ' + studentDirectory.length + ' siswa aktif (SD–SMA) dimuat dari Data Siswa.';
+              }
+              if (toggleBtn) toggleBtn.style.display = 'none';
+              setManualFallbackMode(false);
+              renderDirectoryResults();
+              if (forceToast) showToast('Daftar siswa berhasil diperbarui (' + studentDirectory.length + ' siswa).');
+            } else {
+              throw new Error('Invalid directory payload');
+            }
+          })
+          .catch(function () {
+            if (studentDirectory.length > 0) {
+              if (statusEl) {
+                statusEl.textContent = '📦 Menampilkan ' + studentDirectory.length + ' siswa dari cache offline HP.';
+              }
+              setManualFallbackMode(false);
+              renderDirectoryResults();
+            } else {
+              if (statusEl) {
+                statusEl.textContent = '⚠️ Gagal memuat Data Siswa (cek sinyal atau pastikan Apps Script sudah di-deploy ulang dengan doGet).';
+              }
+              if (toggleBtn) toggleBtn.style.display = 'inline-flex';
+              renderDirectoryResults();
+            }
+          });
+      }
+
+      function setManualFallbackMode(active) {
+        isManualFallbackActive = !!active;
+        const dirWrap = document.getElementById('directoryPickerWrap');
+        const manWrap = document.getElementById('manualFallbackWrap');
+        const toggleBtn = document.getElementById('btnToggleManualFallback');
+        const btnSave = document.getElementById('btnSaveOnboarding');
+
+        if (dirWrap) dirWrap.style.display = isManualFallbackActive ? 'none' : 'flex';
+        if (manWrap) manWrap.style.display = isManualFallbackActive ? 'flex' : 'none';
+
+        if (toggleBtn) {
+          toggleBtn.textContent = isManualFallbackActive
+            ? '🔍 Kembali ke Pencarian Data Siswa'
+            : 'Daftar siswa tidak muncul? Isi manual sementara';
+        }
+        if (btnSave) {
+          if (isManualFallbackActive) {
+            btnSave.disabled = false;
+            btnSave.textContent = onboardingMode === 'add' ? 'Simpan Profil Baru' : 'Mulai Latihan Berhitung 🚀';
+          } else {
+            updateDirectorySaveButton();
+          }
+        }
+      }
+
+      function updateDirectorySaveButton() {
+        const btnSave = document.getElementById('btnSaveOnboarding');
+        const confirmBox = document.getElementById('studentConfirmBox');
+        if (!btnSave || !confirmBox) return;
+
+        if (!selectedDirStudent) {
+          btnSave.disabled = true;
+          btnSave.textContent = 'Pilih Namamu Dulu';
+          confirmBox.classList.remove('open');
+          confirmBox.innerHTML = '';
+        } else {
+          btnSave.disabled = false;
+          btnSave.textContent = onboardingMode === 'add'
+            ? '✅ Ya, Tambahkan Profil Ini'
+            : '✅ Ya, Ini Saya — Mulai Latihan 🚀';
+          confirmBox.classList.add('open');
+          const branchTxt = selectedDirStudent.branch ? (' • ' + selectedDirStudent.branch) : '';
+          confirmBox.innerHTML =
+            '<strong>Konfirmasi Identitas:</strong><br/>' +
+            'Apakah benar kamu <strong>' + escapeHtml(selectedDirStudent.name) + '</strong> ' +
+            '(' + escapeHtml(formatGradeLabel(selectedDirStudent.grade)) + escapeHtml(branchTxt) +
+            ' • ID: <code>' + escapeHtml(selectedDirStudent.id) + '</code>)?';
+        }
+      }
+
+      function renderDirectoryResults() {
+        const listEl = document.getElementById('studentDirectoryList');
+        const sibWrap = document.getElementById('siblingSuggestWrap');
+        const sibListEl = document.getElementById('siblingSuggestList');
+        const searchInp = document.getElementById('studentSearchInput');
+        if (!listEl) return;
+
+        const query = (searchInp ? searchInp.value : '').trim().toLowerCase();
+        const existingIds = store.students.map(function (st) { return String(st.id); });
+        const existingFamilyIds = store.students
+          .map(function (st) { return (st.profile && st.profile.familyId) ? String(st.profile.familyId) : ''; })
+          .filter(function (fid) { return fid !== ''; });
+
+        // 1. Sibling Suggestions (when adding 2nd/3rd profile and familyId matches)
+        if (onboardingMode === 'add' && existingFamilyIds.length > 0 && sibWrap && sibListEl) {
+          const siblings = studentDirectory.filter(function (d) {
+            return d.familyId &&
+              existingFamilyIds.indexOf(String(d.familyId)) !== -1 &&
+              existingIds.indexOf(String(d.id)) === -1;
+          });
+          if (siblings.length > 0) {
+            sibWrap.style.display = 'flex';
+            sibListEl.innerHTML = '';
+            siblings.forEach(function (stu) {
+              sibListEl.appendChild(createDirectoryItemButton(stu, true));
+            });
+          } else {
+            sibWrap.style.display = 'none';
+          }
+        } else if (sibWrap) {
+          sibWrap.style.display = 'none';
+        }
+
+        // 2. Main Search Results
+        const available = studentDirectory.filter(function (d) {
+          if (existingIds.indexOf(String(d.id)) !== -1) return false;
+          if (!query) return true;
+          return d.name.toLowerCase().indexOf(query) !== -1 ||
+            String(d.id).toLowerCase().indexOf(query) !== -1;
+        });
+
+        listEl.innerHTML = '';
+        if (studentDirectory.length === 0) {
+          listEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);padding:6px 2px;">Belum ada daftar siswa yang dimuat.</div>';
+          return;
+        }
+        if (available.length === 0) {
+          listEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted);padding:6px 2px;">Nama tidak ditemukan (siswa TK otomatis dikecualikan). Coba ketik nama panggilan atau bagian nama lain.</div>';
+          return;
+        }
+
+        available.slice(0, 30).forEach(function (stu) {
+          listEl.appendChild(createDirectoryItemButton(stu, false));
+        });
+      }
+
+      function createDirectoryItemButton(stu, isSibling) {
+        const isSel = selectedDirStudent && String(selectedDirStudent.id) === String(stu.id);
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'dir-item' + (isSel ? ' selected-dir' : (isSibling ? ' sibling-dir' : ''));
+        const branchTxt = stu.branch ? (' • ' + stu.branch) : '';
+        btn.innerHTML =
+          '<div style="min-width:0;">' +
+            '<div class="dir-item-name">' + escapeHtml(stu.name) + '</div>' +
+            '<div class="dir-item-meta">' + escapeHtml(formatGradeLabel(stu.grade)) + escapeHtml(branchTxt) + ' • ' + escapeHtml(stu.id) + '</div>' +
+          '</div>' +
+          '<span style="font-size:12px;font-weight:800;color:' + (isSel ? 'var(--primary)' : 'var(--text-muted)') + ';">' + (isSel ? '✓ Dipilih' : 'Pilih') + '</span>';
+        btn.addEventListener('click', function () {
+          sfxTap();
+          selectedDirStudent = stu;
+          renderDirectoryResults();
+          updateDirectorySaveButton();
+        });
+        return btn;
+      }
+
       function openOnboardingModal(mode) {
         onboardingMode = mode;
+        selectedDirStudent = null;
         const titleEl = document.getElementById('onboardingModalTitle');
         const descEl = document.getElementById('onboardingModalDesc');
+        const searchInp = document.getElementById('studentSearchInput');
         const nameInp = document.getElementById('onboardNameInput');
         const gradeSel = document.getElementById('onboardGradeSelect');
         const btnCancel = document.getElementById('btnCancelOnboarding');
-        const btnSave = document.getElementById('btnSaveOnboarding');
 
-        Array.from(gradeSel.options).forEach(function (opt) { opt.disabled = false; });
+        if (searchInp) searchInp.value = '';
+        if (nameInp) nameInp.value = '';
+        if (gradeSel) gradeSel.value = '1';
 
         if (mode === 'add') {
           titleEl.textContent = '➕ Tambah Profil Anak Baru';
-          descEl.innerHTML = 'Daftarkan nama panggilan dan kelas Kakak/Adik di HP ini (maksimal <strong>3 profil</strong>). Poin dan riwayat soalnya akan tersimpan terpisah.';
-          nameInp.value = '';
-          gradeSel.value = '1';
+          descEl.innerHTML = 'Pilih nama Kakak/Adik dari <strong>Data Siswa Mawari</strong> (maksimal <strong>3 profil</strong> per HP). Poin dan riwayat soalnya tersimpan terpisah.';
           btnCancel.style.display = 'inline-flex';
-          btnSave.textContent = 'Simpan Profil Baru';
-        } else if (mode === 'raiseGrade') {
-          titleEl.textContent = '🎓 Naik Kelas';
-          descEl.innerHTML = 'Pilih kelas barumu jika sudah naik kelas. Untuk menurunkan kelas, silakan hubungi Kakak Guru.';
-          nameInp.value = state.profile.name;
-          gradeSel.value = String(state.profile.grade);
-          Array.from(gradeSel.options).forEach(function (opt) {
-            opt.disabled = Number(opt.value) < state.profile.grade;
-          });
-          btnCancel.style.display = 'inline-flex';
-          btnSave.textContent = 'Simpan Kelas Baru';
         } else {
-          titleEl.textContent = '👋 Selamat Datang di Mawari Math Sprint!';
-          descEl.innerHTML = 'Masukkan nama panggilan dan pilih kelasmu di <strong>Rumah Singgah Mawari</strong>. Tingkat kesulitan akan menyesuaikan kelasmu (kamu boleh mencoba Tier lebih tinggi, tapi tidak bisa turun ke bawah kelasmu).';
-          nameInp.value = '';
-          gradeSel.value = '1';
+          titleEl.textContent = '👋 Cari & Pilih Namamu';
+          descEl.innerHTML = 'Ketik sebagian namamu untuk memilih data resmi siswa <strong>Rumah Singgah Mawari</strong> (Kelas 1 SD – 12 SMA). Kelas dan level soal otomatis menyesuaikan data guru.';
           btnCancel.style.display = 'none';
-          btnSave.textContent = 'Mulai Latihan Berhitung 🚀';
         }
+
+        setManualFallbackMode(false);
+        updateDirectorySaveButton();
+        renderDirectoryResults();
         document.getElementById('onboardingModal').classList.add('open');
+        fetchStudentDirectory(false);
       }
 
       function bindEvents() {
@@ -3567,13 +3966,44 @@
           }
         });
 
-        // Onboarding save (Initial, Add New Profile, or Raise Grade)
+        // Directory Search & Refresh Controls
+        document.getElementById('studentSearchInput').addEventListener('input', function () {
+          renderDirectoryResults();
+        });
+
+        document.getElementById('btnRefreshDirectory').addEventListener('click', function () {
+          fetchStudentDirectory(true);
+        });
+
+        document.getElementById('btnToggleManualFallback').addEventListener('click', function () {
+          setManualFallbackMode(!isManualFallbackActive);
+        });
+
+        // Onboarding save (From Data Siswa Directory OR Manual Fallback)
         document.getElementById('btnSaveOnboarding').addEventListener('click', function () {
-          const nameVal = document.getElementById('onboardNameInput').value.trim();
-          const gradeVal = Number(document.getElementById('onboardGradeSelect').value) || 1;
-          if (!nameVal) {
-            showToast('Masukkan nama panggilanmu dulu ya!');
-            return;
+          let stuId = null;
+          let nameVal = '';
+          let gradeVal = 1;
+          let branchVal = '';
+          let familyIdVal = '';
+
+          if (isManualFallbackActive) {
+            nameVal = document.getElementById('onboardNameInput').value.trim();
+            gradeVal = Number(document.getElementById('onboardGradeSelect').value) || 1;
+            if (!nameVal) {
+              showToast('Masukkan nama panggilanmu dulu ya!');
+              return;
+            }
+          } else {
+            if (!selectedDirStudent) {
+              showToast('Pilih namamu dari daftar siswa terlebih dahulu!');
+              return;
+            }
+            stuId = selectedDirStudent.id;
+            nameVal = selectedDirStudent.name;
+            gradeVal = Number(selectedDirStudent.grade) || 1;
+            branchVal = selectedDirStudent.branch || '';
+            familyIdVal = selectedDirStudent.familyId || '';
           }
 
           if (onboardingMode === 'add') {
@@ -3581,8 +4011,12 @@
               showToast('Maksimal ' + MAX_PROFILES + ' profil per HP sudah tercapai.');
               return;
             }
+            if (stuId && store.students.some(function (st) { return String(st.id) === String(stuId); })) {
+              showToast('Profil siswa ini sudah ada di HP ini.');
+              return;
+            }
             saveState();
-            const newStu = createStudentRecord(null, nameVal, gradeVal);
+            const newStu = createStudentRecord(stuId, nameVal, gradeVal, branchVal, familyIdVal);
             store.students.push(newStu);
             saveState();
             document.getElementById('onboardingModal').classList.remove('open');
@@ -3591,24 +4025,8 @@
             return;
           }
 
-          if (onboardingMode === 'raiseGrade') {
-            if (gradeVal < state.profile.grade) {
-              showToast('Siswa hanya bisa naik kelas. Hubungi Guru untuk menurunkan kelas.');
-              return;
-            }
-            state.profile.name = nameVal;
-            state.profile.grade = gradeVal;
-            state.profile.selectedTier = gradeToMinTier(gradeVal);
-            saveState();
-            document.getElementById('onboardingModal').classList.remove('open');
-            updateHeaderAndStatsUI();
-            sfxCombo();
-            showToast('Kelas diperbarui ke ' + formatGradeLabel(gradeVal));
-            return;
-          }
-
           // Initial first profile setup
-          const firstStu = createStudentRecord(null, nameVal, gradeVal);
+          const firstStu = createStudentRecord(stuId, nameVal, gradeVal, branchVal, familyIdVal);
           store.students = [firstStu];
           store.activeStudentId = firstStu.id;
           syncStateFromActiveStudent();
@@ -3618,11 +4036,6 @@
           renderRewardShop();
           sfxCombo();
           startNextQuestion();
-        });
-
-        // Raise grade button in profile
-        document.getElementById('btnRaiseGradeModal').addEventListener('click', function () {
-          openOnboardingModal('raiseGrade');
         });
 
         // Reward Claim Modal
@@ -3776,8 +4189,21 @@
         });
 
         window.addEventListener('online', function () {
-          if (store.pendingSync && getActiveSyncUrl()) {
-            syncAllStudentsToSheets(false);
+          if ((store.pendingSync || hasUnsyncedChanges) && getActiveSyncUrl()) {
+            syncAllStudentsToSheets(false, false);
+          }
+        });
+
+        // Auto-sync diam-diam saat anak keluar browser / pindah aplikasi di HP
+        document.addEventListener('visibilitychange', function () {
+          if (document.visibilityState === 'hidden' && (hasUnsyncedChanges || store.pendingSync)) {
+            syncAllStudentsToSheets(false, true);
+          }
+        });
+
+        window.addEventListener('pagehide', function () {
+          if (hasUnsyncedChanges || store.pendingSync) {
+            syncAllStudentsToSheets(false, true);
           }
         });
 
@@ -3881,10 +4307,14 @@
 
       /* ================= INITIALIZATION ================= */
       window.onload = function () {
+        loadCachedDirectory();
         loadState();
         bindEvents();
         updateHeaderAndStatsUI();
         renderRewardShop();
+        if (getActiveSyncUrl() && store.students.length > 0) {
+          fetchStudentDirectory(false);
+        }
 
         if (store.students.length === 0 || !state.profile.name) {
           openOnboardingModal('initial');
