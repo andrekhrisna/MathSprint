@@ -1468,8 +1468,9 @@
           <h3>👥 Pilih Profil Siswa</h3>
           <span id="profileQuotaBadge" class="badge-ok">1 / 3</span>
         </div>
+        <div id="profileAddedNotice" style="display:none;background:#ecfdf5;border:1.5px solid #6ee7b7;color:#065f46;padding:8px 10px;border-radius:10px;font-size:12px;font-weight:700;line-height:1.4;"></div>
         <p>
-          Satu HP bisa dipakai bersama hingga <strong>3 anak</strong> (Kakak &amp; Adik). Poin, kelas, batas 400 poin/hari, dan riwayat soal tersimpan terpisah untuk tiap anak.
+          Satu HP bisa dipakai bersama hingga <strong>3 anak</strong> (Kakak &amp; Adik). Pilih nama anak yang akan bermain sekarang:
         </p>
         <div id="profileSwitcherList" class="profile-card-list"></div>
         <button id="btnAddNewProfile" type="button" class="btn btn-success" style="width:100%;">
@@ -3135,9 +3136,19 @@
         }
       }
 
-      function openProfileSwitcher() {
+      function openProfileSwitcher(noticeMsg) {
         stopQuestionTimer();
         renderProfileSwitcher();
+        const noticeEl = document.getElementById('profileAddedNotice');
+        if (noticeEl) {
+          if (noticeMsg) {
+            noticeEl.textContent = noticeMsg;
+            noticeEl.style.display = 'block';
+          } else {
+            noticeEl.style.display = 'none';
+            noticeEl.textContent = '';
+          }
+        }
         document.getElementById('profileSwitcherModal').classList.add('open');
       }
 
@@ -3158,7 +3169,7 @@
           nameInp.value = '';
           gradeSel.value = '1';
           btnCancel.style.display = 'inline-flex';
-          btnSave.textContent = 'Simpan & Mulai Latihan 🚀';
+          btnSave.textContent = 'Simpan Profil Baru';
         } else if (mode === 'raiseGrade') {
           titleEl.textContent = '🎓 Naik Kelas';
           descEl.innerHTML = 'Pilih kelas barumu jika sudah naik kelas. Untuk menurunkan kelas, silakan hubungi Kakak Guru.';
@@ -3215,9 +3226,13 @@
         });
 
         // Profile Switcher button & modal actions
-        document.getElementById('btnSwitchProfile').addEventListener('click', openProfileSwitcher);
+        document.getElementById('btnSwitchProfile').addEventListener('click', function () {
+          openProfileSwitcher('');
+        });
         document.getElementById('headerStudentInfo').style.cursor = 'pointer';
-        document.getElementById('headerStudentInfo').addEventListener('click', openProfileSwitcher);
+        document.getElementById('headerStudentInfo').addEventListener('click', function () {
+          openProfileSwitcher('');
+        });
 
         document.getElementById('btnCloseProfileSwitcher').addEventListener('click', function () {
           document.getElementById('profileSwitcherModal').classList.remove('open');
@@ -3320,19 +3335,10 @@
             saveState();
             const newStu = createStudentRecord(null, nameVal, gradeVal);
             store.students.push(newStu);
-            store.activeStudentId = newStu.id;
-            syncStateFromActiveStudent();
             saveState();
             document.getElementById('onboardingModal').classList.remove('open');
-            sessionPointsEarned = 0;
-            sessionCorrectCount = 0;
-            lastQuestionText = '';
-            updateHeaderAndStatsUI();
-            renderRewardShop();
-            sfxCombo();
-            showToast('Profil baru ' + nameVal + ' berhasil dibuat!');
-            switchTab('tabPlay');
-            startNextQuestion();
+            sfxCorrect();
+            openProfileSwitcher('✅ Profil ' + nameVal + ' (' + formatGradeLabel(gradeVal) + ') berhasil ditambahkan! Silakan pilih profil siapa yang mau mulai latihan sekarang.');
             return;
           }
 
