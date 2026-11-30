@@ -1327,6 +1327,29 @@
             </div>
           </div>
 
+          <!-- Google Sheets Cloud Sync (Rekap 104 Anak) -->
+          <div class="section-card" style="border-color:#93c5fd;background:#eff6ff;">
+            <div class="section-title">
+              <span>☁️ Sinkronisasi Google Sheets (Rekap Kelas)</span>
+              <span id="teacherSyncStatusBadge" class="badge-warn">Belum Aktif</span>
+            </div>
+            <p class="section-desc" style="color:#1e3a8a;">
+              Hubungkan dengan Google Sheets gratis via Apps Script agar progres seluruh anak otomatis masuk ke 1 tabel rekap guru setiap kali selesai latihan (tetap bisa dimainkan 100% offline, dan tersinkron otomatis saat ada sinyal).
+            </p>
+            <div class="form-group">
+              <label for="teacherSyncUrlInput" style="color:#1e3a8a;">URL Web App Google Apps Script</label>
+              <input id="teacherSyncUrlInput" type="url" class="form-input" placeholder="https://script.google.com/macros/s/.../exec" />
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+              <button id="btnSaveSyncUrl" type="button" class="btn btn-primary btn-sm">💾 Simpan URL</button>
+              <button id="btnTestSyncNow" type="button" class="btn btn-success btn-sm">☁️ Uji Kirim Data Sekarang</button>
+              <button id="btnCopyAppsScript" type="button" class="btn btn-outline btn-sm">📋 Salin Kode Apps Script</button>
+            </div>
+            <div style="font-size:11px;color:#1e40af;line-height:1.45;">
+              <strong>Tips untuk 104 HP Anak:</strong> Setelah dapat URL Web App, tempelkan URL tersebut ke variabel <code>DEFAULT_SHEET_SYNC_URL</code> di dalam file HTML sebelum di-upload ke GitHub Pages agar semua HP siswa langsung terhubung otomatis.
+            </div>
+          </div>
+
           <!-- Change Teacher PIN -->
           <div class="section-card">
             <div class="section-title">
@@ -1374,6 +1397,19 @@
               <div id="statAccuracy" class="stat-val">0%</div>
             </div>
           </div>
+        </div>
+
+        <div class="section-card">
+          <div class="section-title">
+            <span>☁️ Status Laporan ke Guru</span>
+            <span id="studentSyncStatusBadge" class="badge-ok">Offline</span>
+          </div>
+          <p id="studentSyncInfoText" class="section-desc" style="margin-bottom:8px;">
+            Progresmu tersimpan aman di HP ini dan akan otomatis dikirim ke rekap Kakak Guru saat terhubung internet.
+          </p>
+          <button id="btnStudentManualSync" type="button" class="btn btn-primary btn-sm">
+            ☁️ Kirim Progres ke Guru Sekarang
+          </button>
         </div>
 
         <div class="section-card">
@@ -1521,6 +1557,67 @@
       const DAILY_CAP_MAX = 400;
       const MAX_DAILY_PAUSES = 3;
       const MAX_PROFILES = 3;
+      // TEMPEL URL WEB APP GOOGLE APPS SCRIPT DI BAWAH INI SEBELUM UPLOAD KE GITHUB PAGES:
+      const DEFAULT_SHEET_SYNC_URL = '';
+
+      const APPS_SCRIPT_TEMPLATE = [
+        '// =====================================================================',
+        '// MAWARI MATH SPRINT — STANDALONE APPS SCRIPT (CARA 1: ANTI BENTROK)',
+        '// Buat project baru di https://script.google.com lalu tempel skrip ini.',
+        '// Ganti SPREADSHEET_ID dengan ID dari URL Google Sheets Mawari Management System:',
+        '// contoh URL: https://docs.google.com/spreadsheets/d/>>>ID_DI_SINI<<</edit',
+        '// =====================================================================',
+        'var SPREADSHEET_ID = "TEMPEL_ID_SPREADSHEET_MAWARI_DI_SINI";',
+        'var SHEET_REKAP = "MS_Rekap_Siswa";',
+        'var SHEET_LOG = "MS_Log_Harian";',
+        '',
+        'function doPost(e) {',
+        '  var lock = LockService.getScriptLock();',
+        '  try {',
+        '    lock.waitLock(15000); // Antre aman jika banyak siswa sinkron bersamaan',
+        '    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);',
+        '    var rekap = ss.getSheetByName(SHEET_REKAP) || ss.insertSheet(SHEET_REKAP);',
+        '    var logSheet = ss.getSheetByName(SHEET_LOG) || ss.insertSheet(SHEET_LOG);',
+        '',
+        '    if (rekap.getLastRow() === 0) {',
+        '      rekap.appendRow(["Waktu Update", "ID Siswa", "Nama", "Kelas", "Tier", "Total Poin", "Poin Hari Ini", "Tgl Terakhir Main", "Total Benar", "Total Soal", "Akurasi (%)", "Rata2 Detik", "Rekor Combo", "Status Anomali"]);',
+        '      rekap.setFrozenRows(1);',
+        '    }',
+        '    if (logSheet.getLastRow() === 0) {',
+        '      logSheet.appendRow(["Timestamp Sync", "Tanggal", "ID Siswa", "Nama", "Kelas", "Poin Hari Ini", "Total Poin", "Benar Hari Ini", "Dijawab Hari Ini", "Rata2 Detik", "Kilat (<1.4d)", "Larut Malam", "Contoh 5 Soal Terakhir"]);',
+        '      logSheet.setFrozenRows(1);',
+        '    }',
+        '',
+        '    var d = JSON.parse(e.postData.contents);',
+        '    var now = new Date();',
+        '',
+        '    // 1. Update atau tambah baris di "MS_Rekap_Siswa" berdasarkan ID Siswa',
+        '    var rekapValues = rekap.getDataRange().getValues();',
+        '    var foundRow = -1;',
+        '    for (var i = 1; i < rekapValues.length; i++) {',
+        '      if (String(rekapValues[i][1]) === String(d.studentId)) {',
+        '        foundRow = i + 1;',
+        '        break;',
+        '      }',
+        '    }',
+        '    var rekapRow = [now, d.studentId, d.name, d.gradeLabel, "Tier " + d.tier, d.totalPoints, d.dailyPoints, d.dailyDate, d.totalCorrect, d.totalAnswered, d.accuracyPct, d.avgSec, d.bestStreak, d.anomalyStatus];',
+        '    if (foundRow > 0) {',
+        '      rekap.getRange(foundRow, 1, 1, rekapRow.length).setValues([rekapRow]);',
+        '    } else {',
+        '      rekap.appendRow(rekapRow);',
+        '    }',
+        '',
+        '    // 2. Tambahkan catatan riwayat ke "MS_Log_Harian"',
+        '    logSheet.appendRow([now, d.dailyDate, d.studentId, d.name, d.gradeLabel, d.dailyPoints, d.totalPoints, d.dailyCorrect, d.dailyAnswered, d.avgSec, d.ultraFastCount, d.lateNightCount, d.recentQuestions]);',
+        '',
+        '    return ContentService.createTextOutput(JSON.stringify({ status: "ok" })).setMimeType(ContentService.MimeType.JSON);',
+        '  } catch (err) {',
+        '    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: String(err) })).setMimeType(ContentService.MimeType.JSON);',
+        '  } finally {',
+        '    lock.releaseLock();',
+        '  }',
+        '}'
+      ].join('\n');
 
       const DEFAULT_REWARDS = [
         { id: 'r1', icon: '🍬', name: 'Permen / Stiker', cost: 300 },
@@ -1630,6 +1727,9 @@
           version: 2,
           teacherPin: '9909',
           muted: false,
+          syncUrl: DEFAULT_SHEET_SYNC_URL,
+          lastSyncAt: '',
+          pendingSync: false,
           rewards: JSON.parse(JSON.stringify(DEFAULT_REWARDS)),
           activeStudentId: null,
           students: []
@@ -1699,6 +1799,9 @@
             // Version 2 multi-profile format
             nextStore.teacherPin = (!parsed.teacherPin || parsed.teacherPin === '1234') ? '9909' : String(parsed.teacherPin);
             nextStore.muted = !!parsed.muted;
+            nextStore.syncUrl = parsed.syncUrl || DEFAULT_SHEET_SYNC_URL;
+            nextStore.lastSyncAt = parsed.lastSyncAt || '';
+            nextStore.pendingSync = !!parsed.pendingSync;
             nextStore.rewards = (Array.isArray(parsed.rewards) && parsed.rewards.length > 0)
               ? parsed.rewards
               : JSON.parse(JSON.stringify(DEFAULT_REWARDS));
@@ -2118,6 +2221,146 @@
       const elFeedbackBanner = document.getElementById('feedbackBanner');
 
       let toastTimeout = null;
+      function getActiveSyncUrl() {
+        return (store.syncUrl || DEFAULT_SHEET_SYNC_URL || '').trim();
+      }
+
+      function buildSyncPayloadForStudent(stu) {
+        const today = getTodayDateString();
+        const dLog = (stu.dailyLogs && stu.dailyLogs[today]) ? stu.dailyLogs[today] : null;
+        const dailyAnswered = dLog ? dLog.answered : 0;
+        const dailyCorrect = dLog ? dLog.correct : 0;
+        const avgSec = (dLog && dLog.answered > 0) ? Number((dLog.totalTimeSec / dLog.answered).toFixed(1)) : 0;
+        const ultraFastCount = dLog ? (dLog.ultraFastCount || 0) : 0;
+        const lateNightCount = dLog ? (dLog.lateNightCount || 0) : 0;
+        const acc = (stu.stats && stu.stats.totalAnswered > 0)
+          ? Math.round((stu.stats.totalCorrect / stu.stats.totalAnswered) * 100)
+          : 0;
+        const anomalyStatus = (ultraFastCount >= 3 || lateNightCount >= 5)
+          ? ('Perlu Cek (' + ultraFastCount + ' kilat, ' + lateNightCount + ' malam)')
+          : 'Wajar';
+        const recentQs = (stu.questionLogs || []).slice(0, 5).map(function (q) {
+          return (q.isCorrect ? '✓' : '✗') + ' ' + q.text.replace('= ?', '=' + q.answer) + ' (' + q.timeSec + 'd)';
+        }).join(' | ');
+
+        return {
+          app: 'mawari_math_sprint',
+          studentId: stu.id,
+          name: stu.profile.name,
+          grade: stu.profile.grade,
+          gradeLabel: formatGradeLabel(stu.profile.grade),
+          tier: stu.profile.selectedTier || gradeToMinTier(stu.profile.grade),
+          totalPoints: stu.points || 0,
+          dailyDate: today,
+          dailyPoints: (stu.daily && stu.daily.date === today) ? (stu.daily.earned || 0) : 0,
+          dailyCorrect: dailyCorrect,
+          dailyAnswered: dailyAnswered,
+          totalCorrect: stu.stats ? (stu.stats.totalCorrect || 0) : 0,
+          totalAnswered: stu.stats ? (stu.stats.totalAnswered || 0) : 0,
+          accuracyPct: acc,
+          avgSec: avgSec,
+          bestStreak: stu.stats ? (stu.stats.bestStreak || 0) : 0,
+          ultraFastCount: ultraFastCount,
+          lateNightCount: lateNightCount,
+          anomalyStatus: anomalyStatus,
+          recentQuestions: recentQs
+        };
+      }
+
+      function updateSyncStatusUI() {
+        const url = getActiveSyncUrl();
+        const tBadge = document.getElementById('teacherSyncStatusBadge');
+        const sBadge = document.getElementById('studentSyncStatusBadge');
+        const sInfo = document.getElementById('studentSyncInfoText');
+        const tInput = document.getElementById('teacherSyncUrlInput');
+
+        if (tInput && document.activeElement !== tInput) {
+          tInput.value = url;
+        }
+        if (tBadge) {
+          if (url) {
+            tBadge.className = 'badge-ok';
+            tBadge.textContent = store.pendingSync ? '⏳ Menunggu Sinyal' : '✅ Terhubung';
+          } else {
+            tBadge.className = 'badge-warn';
+            tBadge.textContent = 'Belum Diatur';
+          }
+        }
+        if (sBadge && sInfo) {
+          if (!url) {
+            sBadge.className = 'badge-warn';
+            sBadge.textContent = 'Mode Offline';
+            sInfo.textContent = 'URL Google Sheets belum dipasang oleh Kakak Guru. Data tetap tersimpan aman di HP ini.';
+          } else if (store.pendingSync) {
+            sBadge.className = 'badge-warn';
+            sBadge.textContent = '⏳ Antre Kirim';
+            sInfo.textContent = 'Menunggu koneksi internet untuk mengirim progres terbaru ke Google Sheets Kakak Guru.';
+          } else {
+            sBadge.className = 'badge-ok';
+            sBadge.textContent = '✅ Tersinkron';
+            sInfo.textContent = store.lastSyncAt
+              ? ('Terakhir terkirim ke rekap Kakak Guru: ' + store.lastSyncAt)
+              : 'Terhubung dengan rekap Google Sheets Kakak Guru.';
+          }
+        }
+      }
+
+      function syncAllStudentsToSheets(isManual) {
+        saveState();
+        const url = getActiveSyncUrl();
+        if (!url) {
+          if (isManual) showToast('URL Google Sheets belum dipasang di Menu Guru.');
+          updateSyncStatusUI();
+          return;
+        }
+        if (!/^https:\/\//.test(url)) {
+          if (isManual) showToast('URL harus diawali https://');
+          return;
+        }
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          store.pendingSync = true;
+          saveState();
+          updateSyncStatusUI();
+          if (isManual) showToast('Sedang offline. Progres masuk antrean & otomatis terkirim saat online!');
+          return;
+        }
+
+        const studentsToSync = store.students.filter(function (st) { return st.profile && st.profile.name; });
+        if (studentsToSync.length === 0) return;
+
+        if (isManual) showToast('Mengirim progres ke Google Sheets...');
+
+        const promises = studentsToSync.map(function (stu) {
+          const payload = buildSyncPayloadForStudent(stu);
+          return fetch(url, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify(payload)
+          });
+        });
+
+        Promise.all(promises).then(function () {
+          store.pendingSync = false;
+          store.lastSyncAt = new Date().toLocaleString('id-ID', {
+            day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit'
+          });
+          saveState();
+          updateSyncStatusUI();
+          if (isManual) {
+            sfxCorrect();
+            showToast('✅ Progres berhasil dikirim ke Google Sheets Guru!');
+          }
+        }).catch(function () {
+          store.pendingSync = true;
+          saveState();
+          updateSyncStatusUI();
+          if (isManual) {
+            showToast('Gagal mengirim sekarang. Akan dicoba otomatis saat sinyal stabil.');
+          }
+        });
+      }
+
       function showToast(msg) {
         elToastMsg.textContent = msg;
         elToastMsg.classList.add('show');
@@ -2190,6 +2433,7 @@
           ? Math.round((state.stats.totalCorrect / state.stats.totalAnswered) * 100)
           : 0;
         document.getElementById('statAccuracy').textContent = acc + '%';
+        updateSyncStatusUI();
       }
 
       function renderAnswerInput() {
@@ -2299,6 +2543,9 @@
         elBtnGoShopFromOverlay.style.display = 'inline-flex';
         elPlayStateOverlay.classList.add('active');
         setFeedback('Latihan selesai. Tekan Lanjut Latihan kapan saja kamu siap!', 'info');
+        if (sessionCorrectCount > 0 || sessionPointsEarned > 0) {
+          syncAllStudentsToSheets(false);
+        }
       }
 
       function startNextQuestion() {
@@ -2504,6 +2751,7 @@
             setFeedback('Benar! (Target harian 400 poin sudah penuh hari ini 🎉)', 'ok');
           } else if (actualAdded < rawEarned) {
             setFeedback('Benar! +' + actualAdded + ' Poin (Mencapai batas maksimal 400 poin hari ini!)', 'ok');
+            syncAllStudentsToSheets(false);
           } else {
             setFeedback('Benar! ' + parts.join(' '), 'ok');
           }
@@ -2795,6 +3043,7 @@
         document.getElementById('claimModal').classList.remove('open');
         sfxCombo();
         showToast('Berhasil menukar ' + reward.name + '!');
+        syncAllStudentsToSheets(false);
       }
 
       /* ================= TEACHER PANEL LOGIC ================= */
@@ -3466,6 +3715,70 @@
           renderTeacherPanel();
           renderRewardShop();
           showToast('Katalog hadiah dikembalikan ke default.');
+        });
+
+        // Google Sheets Sync Controls
+        document.getElementById('btnSaveSyncUrl').addEventListener('click', function () {
+          const rawUrl = document.getElementById('teacherSyncUrlInput').value.trim();
+          if (rawUrl && !/^https:\/\//.test(rawUrl)) {
+            showToast('URL Web App harus diawali dengan https://');
+            return;
+          }
+          store.syncUrl = rawUrl;
+          saveState();
+          updateSyncStatusUI();
+          showToast(rawUrl ? 'URL Google Sheets disimpan!' : 'URL Google Sheets dikosongkan (mode offline).');
+        });
+
+        document.getElementById('btnTestSyncNow').addEventListener('click', function () {
+          const rawUrl = document.getElementById('teacherSyncUrlInput').value.trim();
+          if (rawUrl) {
+            store.syncUrl = rawUrl;
+            saveState();
+          }
+          syncAllStudentsToSheets(true);
+        });
+
+        document.getElementById('btnCopyAppsScript').addEventListener('click', function () {
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE).then(function () {
+                showToast('Kode Google Apps Script disalin! Tempel ke Apps Script Google Sheets.');
+              }).catch(function () {
+                fallbackCopyText(APPS_SCRIPT_TEMPLATE);
+              });
+            } else {
+              fallbackCopyText(APPS_SCRIPT_TEMPLATE);
+            }
+          } catch (e) {
+            fallbackCopyText(APPS_SCRIPT_TEMPLATE);
+          }
+        });
+
+        function fallbackCopyText(text) {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            showToast('Kode Google Apps Script disalin!');
+          } catch (err) {
+            showToast('Gagal menyalin otomatis.');
+          }
+          document.body.removeChild(ta);
+        }
+
+        document.getElementById('btnStudentManualSync').addEventListener('click', function () {
+          syncAllStudentsToSheets(true);
+        });
+
+        window.addEventListener('online', function () {
+          if (store.pendingSync && getActiveSyncUrl()) {
+            syncAllStudentsToSheets(false);
+          }
         });
 
         // Save new Teacher PIN
