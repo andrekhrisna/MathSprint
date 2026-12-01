@@ -1393,26 +1393,25 @@
             </div>
           </div>
 
-          <!-- Google Sheets Cloud Sync (Rekap 104 Anak) -->
+          <!-- Sinkronisasi ke CMS Mawari (Rekap semua anak) -->
           <div class="section-card" style="border-color:#93c5fd;background:#eff6ff;">
             <div class="section-title">
-              <span>☁️ Sinkronisasi Google Sheets (Rekap Kelas)</span>
+              <span>☁️ Sinkronisasi CMS Mawari (Rekap Kelas)</span>
               <span id="teacherSyncStatusBadge" class="badge-warn">Belum Aktif</span>
             </div>
             <p class="section-desc" style="color:#1e3a8a;">
-              Hubungkan dengan Google Sheets gratis via Apps Script agar progres seluruh anak otomatis masuk ke 1 tabel rekap guru setiap kali selesai latihan (tetap bisa dimainkan 100% offline, dan tersinkron otomatis saat ada sinyal).
+              Progres seluruh anak otomatis masuk ke halaman Math Sprint di CMS Mawari setiap kali selesai latihan (tetap bisa dimainkan 100% offline, dan tersinkron otomatis saat ada sinyal). Daftar nama siswa juga diambil dari CMS.
             </p>
             <div class="form-group">
-              <label for="teacherSyncUrlInput" style="color:#1e3a8a;">URL Web App Google Apps Script</label>
-              <input id="teacherSyncUrlInput" type="url" class="form-input" placeholder="https://script.google.com/macros/s/.../exec" />
+              <label for="teacherSyncUrlInput" style="color:#1e3a8a;">URL Sinkronisasi CMS</label>
+              <input id="teacherSyncUrlInput" type="url" class="form-input" placeholder="https://mawari-cms.vercel.app/api/math-sprint" />
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
               <button id="btnSaveSyncUrl" type="button" class="btn btn-primary btn-sm">💾 Simpan URL</button>
               <button id="btnTestSyncNow" type="button" class="btn btn-success btn-sm">☁️ Uji Kirim Data Sekarang</button>
-              <button id="btnCopyAppsScript" type="button" class="btn btn-outline btn-sm">📋 Salin Kode Apps Script</button>
             </div>
             <div style="font-size:11px;color:#1e40af;line-height:1.45;">
-              <strong>Tips untuk 104 HP Anak:</strong> Setelah dapat URL Web App, tempelkan URL tersebut ke variabel <code>DEFAULT_SHEET_SYNC_URL</code> di dalam file HTML sebelum di-upload ke GitHub Pages agar semua HP siswa langsung terhubung otomatis.
+              <strong>Catatan:</strong> Semua HP otomatis memakai URL bawaan <code>DEFAULT_SHEET_SYNC_URL</code>. Kosongkan kolom lalu Simpan untuk kembali ke URL bawaan.
             </div>
           </div>
 
@@ -1658,109 +1657,20 @@
       const DAILY_CAP_MAX = 400;
       const MAX_DAILY_PAUSES = 3;
       const MAX_PROFILES = 3;
-      // TEMPEL URL WEB APP GOOGLE APPS SCRIPT DI BAWAH INI SEBELUM UPLOAD KE GITHUB PAGES:
-      const DEFAULT_SHEET_SYNC_URL = 'https://script.google.com/macros/s/AKfycbz8YZHVGrJdcPIHVznFnYPPs5QGJaGuUkxem-9ETk7QXtg0NAu1B5qWIGTi7sRleNBt/exec';
+      // Endpoint CMS Mawari: GET = daftar siswa aktif, POST = rekap & log harian.
+      const DEFAULT_SHEET_SYNC_URL = 'https://mawari-cms.vercel.app/api/math-sprint';
+      // URL Apps Script lama (Google Sheets). HP yang masih menyimpannya dipindah otomatis ke CMS.
+      const LEGACY_SHEET_SYNC_URLS = [
+        'https://script.google.com/macros/s/AKfycbz8YZHVGrJdcPIHVznFnYPPs5QGJaGuUkxem-9ETk7QXtg0NAu1B5qWIGTi7sRleNBt/exec'
+      ];
+
+      function resolveSyncUrl(saved) {
+        const url = String(saved || '').trim();
+        if (!url || LEGACY_SHEET_SYNC_URLS.indexOf(url) !== -1) return DEFAULT_SHEET_SYNC_URL;
+        return url;
+      }
 
       const DIRECTORY_CACHE_KEY = 'mawari_student_directory_v1';
-
-      const APPS_SCRIPT_TEMPLATE = [
-        '// =====================================================================',
-        '// MAWARI MATH SPRINT — STANDALONE APPS SCRIPT (CARA 1: ANTI BENTROK)',
-        '// Terintegrasi dengan tab "Data Siswa" (doGet) + Rekap & Log (doPost)',
-        '// Buat project baru di https://script.google.com lalu tempel skrip ini.',
-        '// Ganti SPREADSHEET_ID dengan ID dari URL Google Sheets Mawari Management System:',
-        '// contoh URL: https://docs.google.com/spreadsheets/d/>>>ID_DI_SINI<<</edit',
-        '// =====================================================================',
-        'var SPREADSHEET_ID = "TEMPEL_ID_SPREADSHEET_MAWARI_DI_SINI";',
-        'var SHEET_DATA_SISWA = "Data Siswa";',
-        'var SHEET_REKAP = "MS_Rekap_Siswa";',
-        'var SHEET_LOG = "MS_Log_Harian";',
-        '',
-        '// 1. AMBIL DAFTAR SISWA AKTIF (KELAS 1-12, KECUALI TK, TANPA DATA SENSITIF)',
-        'function doGet(e) {',
-        '  try {',
-        '    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);',
-        '    var sheet = ss.getSheetByName(SHEET_DATA_SISWA);',
-        '    if (!sheet) {',
-        '      return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "Tab Data Siswa tidak ditemukan" })).setMimeType(ContentService.MimeType.JSON);',
-        '    }',
-        '    var values = sheet.getDataRange().getValues();',
-        '    var students = [];',
-        '    for (var i = 1; i < values.length; i++) {',
-        '      var row = values[i];',
-        '      var name = String(row[0] || "").trim();      // Kolom A: Nama Anak',
-        '      var branch = String(row[1] || "").trim();    // Kolom B: Pusat/Cabang',
-        '      var kelasRaw = String(row[2] || "").trim();  // Kolom C: Kelas',
-        '      var familyId = String(row[11] || "").trim(); // Kolom L: ID_Keluarga',
-        '      var studentId = String(row[12] || "").trim();// Kolom M: ID Siswa',
-        '      var aktif = String(row[13] || "").trim().toUpperCase(); // Kolom N: Aktif',
-        '',
-        '      // Hanya siswa Aktif = YA dan Kelas angka 1-12 (TK dikecualikan)',
-        '      var gradeNum = parseInt(kelasRaw, 10);',
-        '      if (aktif !== "YA" || !name || !studentId || isNaN(gradeNum) || gradeNum < 1 || gradeNum > 12) {',
-        '        continue;',
-        '      }',
-        '      students.push({',
-        '        id: studentId,',
-        '        name: name,',
-        '        branch: branch,',
-        '        grade: gradeNum,',
-        '        familyId: familyId',
-        '      });',
-        '    }',
-        '    students.sort(function(a, b) { return a.name.localeCompare(b.name); });',
-        '    return ContentService.createTextOutput(JSON.stringify({ status: "ok", students: students })).setMimeType(ContentService.MimeType.JSON);',
-        '  } catch (err) {',
-        '    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: String(err) })).setMimeType(ContentService.MimeType.JSON);',
-        '  }',
-        '}',
-        '',
-        '// 2. TERIMA REKAP & LOG HARIAN DARI HP SISWA (DENGAN LOCKSERVICE ANTI BENTROK)',
-        'function doPost(e) {',
-        '  var lock = LockService.getScriptLock();',
-        '  try {',
-        '    lock.waitLock(15000);',
-        '    var ss = SpreadsheetApp.openById(SPREADSHEET_ID);',
-        '    var rekap = ss.getSheetByName(SHEET_REKAP) || ss.insertSheet(SHEET_REKAP);',
-        '    var logSheet = ss.getSheetByName(SHEET_LOG) || ss.insertSheet(SHEET_LOG);',
-        '',
-        '    if (rekap.getLastRow() === 0) {',
-        '      rekap.appendRow(["Waktu Update", "ID Siswa", "Nama", "Kelas", "Tier", "Total Poin", "Poin Hari Ini", "Tgl Terakhir Main", "Total Benar", "Total Soal", "Akurasi (%)", "Rata2 Detik", "Rekor Combo", "Status Anomali"]);',
-        '      rekap.setFrozenRows(1);',
-        '    }',
-        '    if (logSheet.getLastRow() === 0) {',
-        '      logSheet.appendRow(["Timestamp Sync", "Tanggal", "ID Siswa", "Nama", "Kelas", "Poin Hari Ini", "Total Poin", "Benar Hari Ini", "Dijawab Hari Ini", "Rata2 Detik", "Kilat (<1.4d)", "Larut Malam", "Contoh 5 Soal Terakhir"]);',
-        '      logSheet.setFrozenRows(1);',
-        '    }',
-        '',
-        '    var d = JSON.parse(e.postData.contents);',
-        '    var now = new Date();',
-        '',
-        '    var rekapValues = rekap.getDataRange().getValues();',
-        '    var foundRow = -1;',
-        '    for (var i = 1; i < rekapValues.length; i++) {',
-        '      if (String(rekapValues[i][1]) === String(d.studentId)) {',
-        '        foundRow = i + 1;',
-        '        break;',
-        '      }',
-        '    }',
-        '    var rekapRow = [now, d.studentId, d.name, d.gradeLabel, "Tier " + d.tier, d.totalPoints, d.dailyPoints, d.dailyDate, d.totalCorrect, d.totalAnswered, d.accuracyPct, d.avgSec, d.bestStreak, d.anomalyStatus];',
-        '    if (foundRow > 0) {',
-        '      rekap.getRange(foundRow, 1, 1, rekapRow.length).setValues([rekapRow]);',
-        '    } else {',
-        '      rekap.appendRow(rekapRow);',
-        '    }',
-        '',
-        '    logSheet.appendRow([now, d.dailyDate, d.studentId, d.name, d.gradeLabel, d.dailyPoints, d.totalPoints, d.dailyCorrect, d.dailyAnswered, d.avgSec, d.ultraFastCount, d.lateNightCount, d.recentQuestions]);',
-        '',
-        '    return ContentService.createTextOutput(JSON.stringify({ status: "ok" })).setMimeType(ContentService.MimeType.JSON);',
-        '  } catch (err) {',
-        '    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: String(err) })).setMimeType(ContentService.MimeType.JSON);',
-        '  } finally {',
-        '    lock.releaseLock();',
-        '  }',
-        '}'
-      ].join('\n');
 
       const DEFAULT_REWARDS = [
         { id: 'r1', icon: '🍬', name: 'Permen / Stiker', cost: 300 },
@@ -1944,7 +1854,7 @@
             // Version 2 multi-profile format
             nextStore.teacherPin = (!parsed.teacherPin || parsed.teacherPin === '1234') ? '9909' : String(parsed.teacherPin);
             nextStore.muted = !!parsed.muted;
-            nextStore.syncUrl = parsed.syncUrl || DEFAULT_SHEET_SYNC_URL;
+            nextStore.syncUrl = resolveSyncUrl(parsed.syncUrl);
             nextStore.lastSyncAt = parsed.lastSyncAt || '';
             nextStore.pendingSync = !!parsed.pendingSync;
             nextStore.rewards = (Array.isArray(parsed.rewards) && parsed.rewards.length > 0)
@@ -2367,7 +2277,7 @@
 
       let toastTimeout = null;
       function getActiveSyncUrl() {
-        return (store.syncUrl || DEFAULT_SHEET_SYNC_URL || '').trim();
+        return resolveSyncUrl(store.syncUrl);
       }
 
       function buildSyncPayloadForStudent(stu) {
@@ -2435,17 +2345,17 @@
           if (!url) {
             sBadge.className = 'badge-warn';
             sBadge.textContent = 'Mode Offline';
-            sInfo.textContent = 'URL Google Sheets belum dipasang oleh Kakak Guru. Data tetap tersimpan aman di HP ini.';
+            sInfo.textContent = 'URL CMS belum dipasang oleh Kakak Guru. Data tetap tersimpan aman di HP ini.';
           } else if (store.pendingSync) {
             sBadge.className = 'badge-warn';
             sBadge.textContent = '⏳ Antre Kirim';
-            sInfo.textContent = 'Menunggu koneksi internet untuk mengirim progres terbaru ke Google Sheets Kakak Guru.';
+            sInfo.textContent = 'Menunggu koneksi internet untuk mengirim progres terbaru ke CMS Mawari.';
           } else {
             sBadge.className = 'badge-ok';
             sBadge.textContent = '✅ Tersinkron';
             sInfo.textContent = store.lastSyncAt
               ? ('Terakhir terkirim ke rekap Kakak Guru: ' + store.lastSyncAt)
-              : 'Terhubung dengan rekap Google Sheets Kakak Guru.';
+              : 'Terhubung dengan rekap CMS Mawari.';
           }
         }
       }
@@ -2457,7 +2367,7 @@
         saveState();
         const url = getActiveSyncUrl();
         if (!url) {
-          if (isManual) showToast('URL Google Sheets belum dipasang di Menu Guru.');
+          if (isManual) showToast('URL CMS belum dipasang di Menu Guru.');
           updateSyncStatusUI();
           return;
         }
@@ -2504,7 +2414,7 @@
           }
         }
 
-        if (isManual) showToast('Mengirim progres ke Google Sheets...');
+        if (isManual) showToast('Mengirim progres ke CMS Mawari...');
 
         const promises = studentsToSync.map(function (stu) {
           const payload = buildSyncPayloadForStudent(stu);
@@ -2527,7 +2437,7 @@
           updateSyncStatusUI();
           if (isManual) {
             sfxCorrect();
-            showToast('✅ Progres berhasil dikirim ke Google Sheets Guru!');
+            showToast('✅ Progres berhasil dikirim ke CMS Mawari!');
           }
         }).catch(function () {
           store.pendingSync = true;
@@ -3637,14 +3547,14 @@
 
         if (!url) {
           if (statusEl) {
-            statusEl.textContent = 'URL Google Sheets belum dipasang. Gunakan isi manual sementara atau pasang URL di Menu Guru.';
+            statusEl.textContent = 'URL CMS belum dipasang. Gunakan isi manual sementara atau pasang URL di Menu Guru.';
           }
           if (toggleBtn) toggleBtn.style.display = 'inline-flex';
           setManualFallbackMode(studentDirectory.length === 0);
           return Promise.resolve(studentDirectory);
         }
 
-        if (statusEl) statusEl.textContent = '⏳ Memuat daftar nama dari tab Data Siswa...';
+        if (statusEl) statusEl.textContent = '⏳ Memuat daftar nama dari CMS Mawari...';
 
         return fetch(url, { method: 'GET' })
           .then(function (res) { return res.json(); })
@@ -3654,7 +3564,7 @@
               saveCachedDirectory(studentDirectory);
               syncLocalProfilesWithDirectory();
               if (statusEl) {
-                statusEl.textContent = '✅ ' + studentDirectory.length + ' siswa aktif (SD–SMA) dimuat dari Data Siswa.';
+                statusEl.textContent = '✅ ' + studentDirectory.length + ' siswa aktif (SD–SMA) dimuat dari CMS Mawari.';
               }
               if (toggleBtn) toggleBtn.style.display = 'none';
               setManualFallbackMode(false);
@@ -3673,7 +3583,7 @@
               renderDirectoryResults();
             } else {
               if (statusEl) {
-                statusEl.textContent = '⚠️ Gagal memuat Data Siswa (cek sinyal atau pastikan Apps Script sudah di-deploy ulang dengan doGet).';
+                statusEl.textContent = '⚠️ Gagal memuat daftar siswa dari CMS (cek sinyal lalu coba lagi).';
               }
               if (toggleBtn) toggleBtn.style.display = 'inline-flex';
               renderDirectoryResults();
@@ -4130,17 +4040,17 @@
           showToast('Katalog hadiah dikembalikan ke default.');
         });
 
-        // Google Sheets Sync Controls
+        // Sinkronisasi CMS Mawari
         document.getElementById('btnSaveSyncUrl').addEventListener('click', function () {
           const rawUrl = document.getElementById('teacherSyncUrlInput').value.trim();
           if (rawUrl && !/^https:\/\//.test(rawUrl)) {
-            showToast('URL Web App harus diawali dengan https://');
+            showToast('URL harus diawali dengan https://');
             return;
           }
           store.syncUrl = rawUrl;
           saveState();
           updateSyncStatusUI();
-          showToast(rawUrl ? 'URL Google Sheets disimpan!' : 'URL Google Sheets dikosongkan (mode offline).');
+          showToast(rawUrl ? 'URL sinkronisasi disimpan!' : 'Kembali ke URL CMS bawaan.');
         });
 
         document.getElementById('btnTestSyncNow').addEventListener('click', function () {
@@ -4151,38 +4061,6 @@
           }
           syncAllStudentsToSheets(true);
         });
-
-        document.getElementById('btnCopyAppsScript').addEventListener('click', function () {
-          try {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-              navigator.clipboard.writeText(APPS_SCRIPT_TEMPLATE).then(function () {
-                showToast('Kode Google Apps Script disalin! Tempel ke Apps Script Google Sheets.');
-              }).catch(function () {
-                fallbackCopyText(APPS_SCRIPT_TEMPLATE);
-              });
-            } else {
-              fallbackCopyText(APPS_SCRIPT_TEMPLATE);
-            }
-          } catch (e) {
-            fallbackCopyText(APPS_SCRIPT_TEMPLATE);
-          }
-        });
-
-        function fallbackCopyText(text) {
-          const ta = document.createElement('textarea');
-          ta.value = text;
-          ta.style.position = 'fixed';
-          ta.style.opacity = '0';
-          document.body.appendChild(ta);
-          ta.select();
-          try {
-            document.execCommand('copy');
-            showToast('Kode Google Apps Script disalin!');
-          } catch (err) {
-            showToast('Gagal menyalin otomatis.');
-          }
-          document.body.removeChild(ta);
-        }
 
         document.getElementById('btnStudentManualSync').addEventListener('click', function () {
           syncAllStudentsToSheets(true);
